@@ -323,6 +323,16 @@ export function createAcademyScene(container, opts = {}) {
   endGlow.position.set(17.5, 2.2, 0);
   scene.add(endGlow);
 
+  /* 복도 끝 신조어 LED 전광판의 은은한 빛 번짐 — 천장 불을 끄면 이 빛만 도드라진다 */
+  const ledNightGlow = new THREE.PointLight(0xffc27a, 0, 18, 1.8);
+  ledNightGlow.position.set(19.4, 2.25, 0);
+  scene.add(ledNightGlow);
+
+  /* 천장 조명 온/오프(야간 스포트라이트 모드) 상태 */
+  let lightsOn = true;      // 천장 불 켜짐(기본)
+  let nightK = 0;           // 0 = 낮(천장 불 켜짐) → 1 = 야간(천장 불 꺼짐 · 스포트라이트)
+  let nightDirty = true;
+
   /* ────────────────────────── 복도 구조 ────────────────────────── */
   const LEN = 44, HALF = LEN / 2;
   const WZ = 3.2;          // 벽면 z
@@ -423,13 +433,14 @@ export function createAcademyScene(container, opts = {}) {
   }
 
   // 창문 햇살 빔 (부드러운 광선)
+  let beamMat = null;
   {
     const bc = makeCanvas(64, 256), bg = bc.getContext('2d');
     const grd = bg.createLinearGradient(0, 0, 0, 256);
     grd.addColorStop(0, 'rgba(255,236,186,.55)'); grd.addColorStop(.55, 'rgba(255,236,186,.22)'); grd.addColorStop(1, 'rgba(255,236,186,0)');
     bg.fillStyle = grd; bg.fillRect(0, 0, 64, 256);
     const beamMap = canvasTex(bc, { srgb: true });
-    const beamMat = new THREE.MeshBasicMaterial({ map: beamMap, transparent: true, opacity: 0.42, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+    beamMat = new THREE.MeshBasicMaterial({ map: beamMap, transparent: true, opacity: 0.42, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
     for (const x of [-17.7, 17.7]) {
       const beam = new THREE.Mesh(new THREE.PlaneGeometry(1.65, 4.1), beamMat);
       beam.position.set(x + 0.2, 1.36, 1.45);
@@ -580,9 +591,10 @@ export function createAcademyScene(container, opts = {}) {
   const ledSubBack = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.28, 3.3), matLedBezel);
   ledSubBack.position.set(-0.07, -(LED_H / 2 + 0.10 + 0.16), 0);
   ledGroup.add(ledSubBack);
+  const matLedSub = new THREE.MeshBasicMaterial({ map: ledSubTex, toneMapped: false });
   const ledSubFace = new THREE.Mesh(
     new THREE.PlaneGeometry(3.2, 0.26),
-    new THREE.MeshBasicMaterial({ map: ledSubTex, toneMapped: false }),
+    matLedSub,
   );
   ledSubFace.rotation.y = -Math.PI / 2;
   ledSubFace.position.set(-0.102, -(LED_H / 2 + 0.10 + 0.16), 0);
@@ -1069,6 +1081,7 @@ export function createAcademyScene(container, opts = {}) {
     const entry = {
       id: film.id, title: film.title, grp, img, imgMat, plate, plateMat, ribbon, circBadge, halo, hit, frame, fillet,
       plaque, plaqueMat, plaqueCanvas, plaqueTex, plaqueBack, plaqueHit, hits: [hit, plaqueHit], glow: 1,
+      ribbonMat: ribbon.material, circMat: circBadge.material, dim: 1, nightBase: 0,
       x: 0, stationX: 0, texLoaded: false, data: film,
     };
     posterById.set(film.id, entry);
@@ -1169,6 +1182,7 @@ export function createAcademyScene(container, opts = {}) {
     }
     posterOrder = films.map(f => f.id);
     layoutPosters();
+    nightDirty = true;
   }
   function setWatched(id, watched) {
     const p = posterById.get(id);
@@ -1345,7 +1359,8 @@ export function createAcademyScene(container, opts = {}) {
     const plateCanvas = makeCanvas(960, 156);
     const plateTex = canvasTex(plateCanvas, { srgb: true, aniso });
     artNamePlate(plateCanvas, def.title || '사진');
-    const plate = new THREE.Mesh(new THREE.PlaneGeometry(1.20, 0.195), new THREE.MeshBasicMaterial({ map: plateTex, transparent: true, toneMapped: false }));
+    const plateMat = new THREE.MeshBasicMaterial({ map: plateTex, transparent: true, toneMapped: false });
+    const plate = new THREE.Mesh(new THREE.PlaneGeometry(1.20, 0.195), plateMat);
     plate.position.set(0, -0.80, 0.05);
     grp.add(plate);
 
@@ -1372,7 +1387,17 @@ export function createAcademyScene(container, opts = {}) {
     hood.rotation.x = 1.15;
     grp.add(hood);
 
-    return { grp, img, imgMat, hit, halo, plate, plateTex, plateCanvas, title: def.title };
+    // 화상 조명 전구 — 천장 불을 끄면 켜져 액자를 따뜻하게 비춘다
+    const bulbMat = new THREE.MeshStandardMaterial({ color: 0x6a5a40, emissive: 0xffcf8a, emissiveIntensity: 0, roughness: 0.4 });
+    const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.026, 10, 8), bulbMat);
+    bulb.position.set(0, 0.655, 0.178);
+    grp.add(bulb);
+    const pinSpot = new THREE.SpotLight(0xffd6a0, 0, 4.5, 0.72, 0.9, 1.3);
+    pinSpot.position.set(0, 0.70, 0.34);
+    pinSpot.target.position.set(0, -0.02, 0.095);
+    grp.add(pinSpot, pinSpot.target);
+
+    return { grp, img, imgMat, hit, halo, plate, plateMat, plateTex, plateCanvas, bulbMat, pinSpot, title: def.title, nightBase: 0 };
   }
 
   function artTextureFor(def) {
@@ -1462,6 +1487,7 @@ export function createAcademyScene(container, opts = {}) {
     }
     artOrder = defs.map(d => d.id);
     layoutArt();
+    nightDirty = true;
   }
 
   /* 액자 수에 맞춰 1줄 ↔ 위·아래 다단으로 배치한다. 액자·명판·조명을 단위 크기 그대로 통째로
@@ -1749,6 +1775,81 @@ export function createAcademyScene(container, opts = {}) {
     if (avatarRoot) avatarRoot.position.set(state.x, 0, state.z);
   }
 
+  /* ────────────────────────── 천장 조명 끄기 · 야간 스포트라이트 모드 ──────────────────────────
+     nightK: 0 = 천장 형광등을 켠 밝은 낮 복도(기본), 1 = 천장 불을 끈 미술관 밤 분위기.
+     환경광·태양광·천장 패널 발광·창문·바닥 반사를 줄이는 대신
+     포스터/액자 스포트라이트, 액자 위 화상 조명, 신조어 LED 전광판만 도드라지게 만든다. */
+  const NIGHT_BG_DAY = new THREE.Color('#e8efe6'), NIGHT_BG = new THREE.Color('#0b111d');
+  const NIGHT_CEIL_DAY = new THREE.Color(0xf3eee3), NIGHT_CEIL = new THREE.Color(0x141a26);
+  const NIGHT_PANEL_DAY = new THREE.Color(0xffffff), NIGHT_PANEL = new THREE.Color(0x232b38);
+  const NIGHT_GLASS_DAY = new THREE.Color(0xffffff), NIGHT_GLASS = new THREE.Color(0x1e2b45);
+  const NIGHT_HEMI_SKY_DAY = new THREE.Color(0xfff7e8), NIGHT_HEMI_SKY = new THREE.Color(0x7f95c8);
+  const NIGHT_HEMI_GND_DAY = new THREE.Color(0xb7a18b), NIGHT_HEMI_GND = new THREE.Color(0x151b2a);
+  const NIGHT_SUN_DAY = new THREE.Color(0xfff0d2), NIGHT_SUN = new THREE.Color(0x8fa6d8);
+  const envBase = new WeakMap();
+
+  function applyNight(k) {
+    const t = clamp(k, 0, 1);
+    scene.background.copy(NIGHT_BG_DAY).lerp(NIGHT_BG, t);
+    hemi.intensity = lerp(1.05, 0.16, t);
+    hemi.color.copy(NIGHT_HEMI_SKY_DAY).lerp(NIGHT_HEMI_SKY, t);
+    hemi.groundColor.copy(NIGHT_HEMI_GND_DAY).lerp(NIGHT_HEMI_GND, t);
+    sun.intensity = lerp(2.2, 0.10, t);
+    sun.color.copy(NIGHT_SUN_DAY).lerp(NIGHT_SUN, t);
+    fill.intensity = lerp(0.45, 0.04, t);
+    for (const pl of pointLights) pl.intensity = lerp(30, 1.2, t);
+    endGlow.intensity = lerp(30, 4, t);
+    ledNightGlow.intensity = lerp(0, 26, t);
+    renderer.toneMappingExposure = lerp(1.02, 0.96, t);
+    matCeiling.color.copy(NIGHT_CEIL_DAY).lerp(NIGHT_CEIL, t);
+    matLightPanel.emissiveIntensity = lerp(1.5, 0.02, t);
+    matLightPanel.color.copy(NIGHT_PANEL_DAY).lerp(NIGHT_PANEL, t);
+    matGlass.color.copy(NIGHT_GLASS_DAY).lerp(NIGHT_GLASS, t);
+    if (beamMat) beamMat.opacity = lerp(0.42, 0, t);
+    matLedSign.emissiveIntensity = lerp(0.55, 1.9, t);
+    matLedSub.color.setScalar(lerp(1, 0.5, t));
+
+    // 교육영상 포스터 — 화면·명판은 조명 영향 없는 재질이라 밤에는 살짝 어둡게 두고 빛무리·스포트라이트로 살린다
+    const pDim = lerp(1, 0.56, t), pPlateDim = lerp(1, 0.58, t), pPlaqueDim = lerp(1, 0.5, t);
+    for (const p of posterById.values()) {
+      p.dim = pDim;
+      p.nightBase = lerp(0, 0.55, t);
+      p.plateMat.color.setScalar(pPlateDim);
+      if (p.plaqueMat && p.plaqueMat.color) p.plaqueMat.color.setScalar(pPlaqueDim);
+      if (p.ribbonMat) p.ribbonMat.color.setScalar(lerp(1, 0.7, t));
+      if (p.circMat) p.circMat.color.setScalar(lerp(1, 0.72, t));
+    }
+    for (const s of spotPool) s.sp.intensity = lerp(14, 32, t);
+
+    // 사진 액자 — 화상 조명(핀 스포트라이트 + 전구)이 따뜻하게 비추고 빛무리가 감싼다
+    for (const e of artById.values()) {
+      e.imgMat.color.setScalar(lerp(1, 0.5, t));
+      if (e.plateMat) e.plateMat.color.setScalar(lerp(1, 0.55, t));
+      if (e.bulbMat) e.bulbMat.emissiveIntensity = lerp(0, 2.4, t);
+      if (e.pinSpot) e.pinSpot.intensity = lerp(0, 4.0, t);
+      e.nightBase = lerp(0, 0.5, t);
+    }
+
+    // 아바타·이름 배지도 밤 분위기에 맞춰 살짝 낮춘다
+    if (avatarParts) {
+      if (avatarParts.mat && avatarParts.mat.color) avatarParts.mat.color.setScalar(lerp(1, 0.72, t));
+      if (avatarParts.badge && avatarParts.badge.material && avatarParts.badge.material.color) avatarParts.badge.material.color.setScalar(lerp(1, 0.85, t));
+    }
+
+    // 표준 재질의 환경 반사광(RoomEnvironment)도 밤에는 줄여 벽·바닥이 어둑해지게
+    const envScale = lerp(1, 0.2, t);
+    scene.traverse((o) => {
+      const mats = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : null;
+      if (!mats) return;
+      for (const m of mats) {
+        if (!m || !m.isMeshStandardMaterial) continue;
+        if (!envBase.has(m)) envBase.set(m, m.envMapIntensity ?? 1);
+        m.envMapIntensity = envBase.get(m) * envScale;
+      }
+    });
+  }
+  applyNight(0);
+
   /* ────────────────────────── 상태 & 입력 ────────────────────────── */
   const START_X = -11.8;
   const X_MIN = -13.4, X_MAX = 13.4;
@@ -1959,6 +2060,13 @@ export function createAcademyScene(container, opts = {}) {
     elapsed += dt;
     updateLed(dt);
 
+    /* 천장 조명 온/오프 전환 — nightK를 부드럽게 보간해 밤 분위기로 서서히 바뀐다 */
+    const targetNight = lightsOn ? 0 : 1;
+    const prevNight = nightK;
+    nightK = damp(nightK, targetNight, 3.0, dt);
+    if (Math.abs(nightK - targetNight) < 0.0008) nightK = targetNight;
+    if (nightDirty || nightK !== prevNight) { applyNight(nightK); nightDirty = false; }
+
     /* 이동 — 화면 기준 2차원 보행 (앞뒤·좌우)
        시점을 돌린 만큼 이동 축도 같이 돌아가므로, 어느 시점에서든 ▲ 는 화면 안쪽으로,
        ▶ 는 화면 오른쪽으로 걸음을 뗀다. 복도 정면(θ=π/2)에서는 카펫 가운데(z≈0)를 따라 +X 로 똑바로 전진한다. */
@@ -2145,7 +2253,7 @@ export function createAcademyScene(container, opts = {}) {
         }
       }
       const on = id === state.hoverArt;
-      e.halo.material.opacity = damp(e.halo.material.opacity, on ? 0.55 : 0, 8, dt);
+      e.halo.material.opacity = damp(e.halo.material.opacity, (e.nightBase || 0) + (on ? 0.55 : 0), 8, dt);
       const baseScale = e.baseScale || 1;
       const sc = damp(e.grp.scale.x, baseScale * (on ? 1.03 : 1), 8, dt);
       e.grp.scale.setScalar(sc);
@@ -2154,14 +2262,14 @@ export function createAcademyScene(container, opts = {}) {
       const p = posterById.get(id);
       if (!p) continue;
       const active = id === state.nearFilm || id === state.hoverFilm;
-      const target = active ? (id === state.hoverFilm ? 0.6 : 0.4) : 0;
+      const target = (p.nightBase || 0) + (active ? (id === state.hoverFilm ? 0.6 : 0.4) : 0);
       const cur = p.halo.material.opacity;
       p.halo.material.opacity = damp(cur, target, 9, dt);
       const sc = damp(p.grp.scale.x, active ? 1.035 : 1, 9, dt);
       p.grp.scale.setScalar(sc);
       p.grp.position.y = POSTER_Y + Math.sin(elapsed * 1.4 + p.x) * (active ? 0.012 : 0.003);
       p.glow = damp(p.glow ?? 1, active ? 1.08 : 1, 8, dt);
-      if (p.imgMat.color) p.imgMat.color.setScalar(p.glow);
+      if (p.imgMat.color) p.imgMat.color.setScalar(p.glow * (p.dim ?? 1));
     }
 
     renderer.render(scene, camera);
@@ -2172,6 +2280,10 @@ export function createAcademyScene(container, opts = {}) {
   const api = {
     isReady: true,
     setProfile,
+    /* 천장 조명 끄기/켜기 — false 면 야간 스포트라이트 모드 */
+    setCeilingLights(on) { lightsOn = !!on; nightDirty = true; return lightsOn; },
+    toggleLights() { lightsOn = !lightsOn; nightDirty = true; return lightsOn; },
+    getCeilingLights() { return lightsOn; },
     syncPhotos,
     getArtImage(id) { return artDataUrls.get(id) || ''; },
     // 테스트·진단용: 화면 좌표(클라이언트 px)에서 무엇이 잡히는지
@@ -2264,6 +2376,7 @@ export function createAcademyScene(container, opts = {}) {
         led: { source: ledState.source, updatedAt: ledState.updatedAt, count: ledState.items.length,
           offset: Math.round(ledState.offset * 10) / 10, totalW: ledState.totalW },
         camPos: { x: Math.round(camPos.x * 100) / 100, y: Math.round(camPos.y * 100) / 100, z: Math.round(camPos.z * 100) / 100 },
+        lightsOn, nightK: Math.round(nightK * 1000) / 1000,
         posters: posterOrder.map(id => ({ id, x: posterById.get(id)?.x, stationX: posterById.get(id)?.stationX, texLoaded: posterById.get(id)?.texLoaded })),
         drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles,
         webgl: !!renderer.getContext(), gender: avatarGender, contextLostCount,

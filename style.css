@@ -39,6 +39,8 @@ button:focus-visible, input:focus-visible, a:focus-visible {
   transition: background 0.15s, border-color 0.15s; white-space: nowrap;
 }
 .ghost-btn:hover { background: #f3ecdb; border-color: #b3a380; }
+#lightBtn.on { background: #1b2438; border-color: #1b2438; color: #ffe3a6; }
+#lightBtn.on:hover { background: #26314a; border-color: #26314a; }
 .user-chip {
   display: inline-flex; align-items: center; gap: 6px;
   padding: 6px 12px; border-radius: 999px;
@@ -381,6 +383,7 @@ button.danger:hover { background: #fbe4e0; }
   .brand-text span { display: none; }
   .top-actions { gap: 4px; }
   .ghost-btn { font-size: 10.5px; padding: 6px 8px; }
+  .light-verb { display: none; }
   .user-chip { font-size: 10.5px; padding: 5px 8px; gap: 4px; }
   .user-nim { display: none; }
   .hint { top: 48px; left: 12px; right: auto; max-width: calc(100% - 24px); text-align: left; font-size: 10.5px; padding: 5px 10px; }

@@ -1,5 +1,5 @@
 /* 만천초 교육시청 & 갤러리 — UI · 영상 시청 · 관리자 · Drive 연동 */
-import { createAcademyScene } from './scene3d.js?v=20261216l';
+import { createAcademyScene } from './scene3d.js?v=20261216m';
 
 const $ = (id) => document.getElementById(id);
 
@@ -602,6 +602,24 @@ function updateCamUI(isGallery) {
   if (isGallery) nearTip.hidden = true; else updateNearHint();
 }
 
+/* ───────────── 천장 조명 끄기/켜기 (야간 스포트라이트 모드) ───────────── */
+let ceilingLightsOn = true;
+function updateLightUI() {
+  const b = $('lightBtn');
+  if (!b) return;
+  b.classList.toggle('on', !ceilingLightsOn);
+  b.setAttribute('aria-pressed', ceilingLightsOn ? 'false' : 'true');
+  $('lightIcon').textContent = ceilingLightsOn ? '💡' : '🌙';
+  $('lightVerb').textContent = ceilingLightsOn ? ' 끄기' : ' 켜기';
+  b.title = ceilingLightsOn ? '천장 조명 끄기 — 스포트라이트 모드로 감상' : '천장 조명 켜기 — 밝은 낮 복도로';
+  b.setAttribute('aria-label', ceilingLightsOn ? '천장 조명 끄기' : '천장 조명 켜기');
+}
+$('lightBtn').addEventListener('click', () => {
+  ceilingLightsOn = !ceilingLightsOn;
+  if (scene) scene.setCeilingLights(ceilingLightsOn);
+  updateLightUI();
+});
+
 /* ───────────── 3D 씬 부팅 ───────────── */
 function showSceneError(err) {
   const el = $('loading');
@@ -623,6 +641,8 @@ async function bootScene() {
       isBlocked: () => watchDialog.open || adminDialog.open || !entered || entryOpen,
     });
     window.__academy = scene;
+    scene.setCeilingLights(ceilingLightsOn);
+    updateLightUI();
     if (state.profile.name) scene.setProfile(state.profile);
     syncGallery();
     refreshScenePosters();
