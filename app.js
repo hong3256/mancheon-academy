@@ -8,7 +8,7 @@ const ADMIN_PIN = '0629';
 
 /* Apps Script 웹앱 /exec 주소를 여기에 넣으면 Google Drive 'mancheonedu' 폴더의
    영상들이 3D 복도에 자동으로 추가 전시됩니다. (관리자 화면에서 입력한 주소가 우선) */
-const SCRIPT_URL = '';
+const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzq_N3kIVRN9MCp56nHYLeT4msGKdzRR55LG65oEXFxu1AN3x-nvRsNkYoUmUe7OD5ukQ/exec';
 const SCRIPT_URL_KEY = 'mancheon-academy-script-url';
 const PROFILE_KEY = 'mancheon-academy-profile-v1';
 const WATCHED_KEY = 'mancheon-academy-watched-v1';
