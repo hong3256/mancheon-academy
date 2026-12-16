@@ -177,6 +177,17 @@ h3 { margin: 16px 0 6px; font-size: 15px; color: #205a49; letter-spacing: -0.02e
 }
 .field input:focus { border-color: #2f7d5b; box-shadow: 0 0 0 4px rgba(47, 125, 91, 0.14); }
 .field input[type="file"] { padding: 9px; font-size: 13px; }
+.field select, .select-input {
+  padding: 11px 12px; border-radius: 12px; border: 1.5px solid #c9d1bd;
+  background: #fff; font-size: 14px; font-weight: 600; color: #1d3029; width: 100%; outline: none;
+}
+.field select:focus, .select-input:focus { border-color: #2f7d5b; box-shadow: 0 0 0 4px rgba(47, 125, 91, 0.14); }
+.camp-pick { display: flex; flex-direction: column; gap: 3px; font-size: 10.5px; font-weight: 800; color: #6c7f74; flex: 0 1 250px; min-width: 0; }
+.camp-select {
+  padding: 6px 8px; border-radius: 9px; border: 1.5px solid #c9d1bd;
+  background: #fff; font-size: 12px; font-weight: 600; color: #1d3029; width: 100%; outline: none; min-width: 0;
+}
+.camp-select:focus { border-color: #2f7d5b; box-shadow: 0 0 0 3px rgba(47, 125, 91, 0.14); }
 
 button.primary {
   padding: 12px 18px; border: none; border-radius: 13px;
@@ -235,12 +246,12 @@ button.danger:hover { background: #fbe4e0; }
 .entry-note { text-align: center; font-size: 12px; color: #8b968c; margin: 10px 0 0; min-height: 16px; }
 
 /* ───────────── 영상 시청 ───────────── */
-.watch-dialog { width: min(94vw, 840px); }
+.watch-dialog { width: min(94vw, 960px); }
 .watch-card {
   position: relative; background: #fbf9f2; border-radius: 22px;
-  padding: 20px 22px 18px; border: 1px solid #e4d9bf;
+  padding: 18px 20px 16px; border: 1px solid #e4d9bf;
   box-shadow: 0 30px 80px rgba(5, 20, 15, 0.5);
-  max-height: 92dvh; overflow-y: auto;
+  max-height: 94dvh; overflow-y: auto;
 }
 .watch-head { padding-right: 42px; margin-bottom: 10px; }
 .tag {

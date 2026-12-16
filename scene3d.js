@@ -57,6 +57,7 @@ const JOB_ACCENT = {
 };
 
 const AVATAR_Z = 0.18;
+const IDLE_YAW = Math.PI / 2; // 복도 안쪽(+X)을 바라보고 서 있는 뒷모습
 const NEAR_DIST = 1.3;
 const POSTER_Y = 1.8;
 const SPEED = 2.75;
@@ -73,7 +74,7 @@ export function createAcademyScene(container, opts = {}) {
   renderer.domElement.setAttribute('aria-hidden', 'true');
   container.appendChild(renderer.domElement);
 
-  const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  const aniso = renderer.capabilities.getMaxAnisotropy();
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#e8efe6');
 
@@ -573,7 +574,9 @@ export function createAcademyScene(container, opts = {}) {
   const ribbonTex = canvasTex(watchedRibbonCanvas, { aniso });
 
   function drawTitlePlate(film) {
-    const c = makeCanvas(1024, 184), g = c.getContext('2d');
+    // 1.5배 해상도(1536×276)로 그려 비스듬한 각도에서도 글씨가 또렷하게
+    const c = makeCanvas(1536, 276), g = c.getContext('2d');
+    g.scale(1.5, 1.5);
     g.fillStyle = '#fbf7ec'; roundRect(g, 0, 0, 1024, 184, 14); g.fill();
     const accent = film.tag === '학교회계' ? '#b5651d' : film.tag === '안전보건' ? '#2f7d5b' : '#4b6a9b';
     g.fillStyle = accent; g.fillRect(0, 0, 14, 184);
@@ -588,6 +591,77 @@ export function createAcademyScene(container, opts = {}) {
     g.fillText(title, 44, 126);
     const t = canvasTex(c, { aniso });
     return t;
+  }
+
+  function plaqueAccent(tag) {
+    return tag === '학교회계' ? '#c07a2a' : tag === '안전보건' ? '#2f8a60' : '#48689e';
+  }
+
+  /* 액자 바로 아래 큰 제목 명판 — 짙은 남색 바탕에 크림색 굵은 글씨(제목 + 시간) */
+  function drawPlaque(entry, film) {
+    const canvas = entry.plaqueCanvas, g = canvas.getContext('2d');
+    const W = canvas.width, H = canvas.height;
+    g.clearRect(0, 0, W, H);
+    const bg = g.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, '#1a3054'); bg.addColorStop(0.55, '#122544'); bg.addColorStop(1, '#0c1b33');
+    g.fillStyle = bg; roundRect(g, 3, 3, W - 6, H - 6, 24); g.fill();
+    g.lineWidth = 6; g.strokeStyle = '#e2bd74'; roundRect(g, 6, 6, W - 12, H - 12, 21); g.stroke();
+    g.lineWidth = 2; g.strokeStyle = 'rgba(255,240,205,.22)'; roundRect(g, 18, 18, W - 36, H - 36, 14); g.stroke();
+
+    const tag = film.tag || '교육영상';
+    const len = film.length || '';
+
+    // 상단 왼쪽: 분류 배지
+    g.font = '700 34px "Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",sans-serif';
+    g.textBaseline = 'middle'; g.textAlign = 'left';
+    const tagW = g.measureText(tag).width + 40;
+    g.fillStyle = plaqueAccent(tag);
+    roundRect(g, 40, 30, tagW, 48, 24); g.fill();
+    g.fillStyle = '#fff8e8';
+    g.fillText(tag, 60, 55);
+
+    // 상단 오른쪽: 재생 시간
+    if (len) {
+      g.font = '700 36px "Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",sans-serif';
+      g.textAlign = 'right';
+      g.fillStyle = '#f5d9a2';
+      g.fillText('재생 ' + len, W - 44, 55);
+    }
+
+    // 제목: 최대 2줄, 크고 굵게 — 명판 안에 꽉 차도록 자동 크기 조절
+    const title = String(film.title || '교육영상').replace(/\s+/g, ' ').trim();
+    const words = title.split(' ');
+    const maxW = W - 96;
+    const top = 94, bottom = H - 16;
+    const fontOf = (s) => `800 ${s}px "Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",sans-serif`;
+    const wrap = (size) => {
+      g.font = fontOf(size);
+      const lines = []; let cur = '';
+      for (const w of words) {
+        const cand = cur ? cur + ' ' + w : w;
+        if (g.measureText(cand).width > maxW && cur) { lines.push(cur); cur = w; } else cur = cand;
+      }
+      if (cur) lines.push(cur);
+      let widest = 0;
+      for (const ln of lines) widest = Math.max(widest, g.measureText(ln).width);
+      return { lines, widest };
+    };
+    let size = 132, L = wrap(size);
+    while (size > 40 && (L.lines.length > 2 || L.widest > maxW || L.lines.length * size * 1.12 > bottom - top)) {
+      size -= 2; L = wrap(size);
+    }
+    if (L.lines.length > 2) L = { lines: L.lines.slice(0, 2), widest: maxW };
+    const lineH = size * 1.12;
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    let y = top + (bottom - top - L.lines.length * lineH) / 2 + lineH / 2;
+    for (const ln of L.lines) {
+      g.fillStyle = 'rgba(4,10,22,.6)';
+      g.fillText(ln, W / 2 + 3, y + 4);
+      g.fillStyle = '#fff8e8';
+      g.fillText(ln, W / 2, y);
+      y += lineH;
+    }
+    if (entry.plaqueTex) entry.plaqueTex.needsUpdate = true;
   }
 
   function makePosterMesh(film) {
@@ -605,12 +679,13 @@ export function createAcademyScene(container, opts = {}) {
     const matBoard = new THREE.Mesh(new THREE.BoxGeometry(1.80, 1.28, 0.02), matMat);
     matBoard.position.z = 0.046; grp.add(matBoard);
 
-    const imgMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.55, metalness: 0, emissive: 0xffffff, emissiveIntensity: 0.28 });
+    // 포스터 면은 조명 반사·스포트라이트 눈부심에 날아가지 않도록 조명 영향 없는 MeshBasicMaterial로
+    const imgMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
     const img = new THREE.Mesh(new THREE.PlaneGeometry(1.58, 0.89), imgMat);
     img.position.set(0, 0.145, 0.06);
     grp.add(img);
 
-    const plateMat = new THREE.MeshBasicMaterial({ toneMapped: true });
+    const plateMat = new THREE.MeshBasicMaterial({ toneMapped: false });
     const plate = new THREE.Mesh(new THREE.PlaneGeometry(1.58, 0.285), plateMat);
     plate.position.set(0, -0.415, 0.06);
     grp.add(plate);
@@ -632,22 +707,41 @@ export function createAcademyScene(container, opts = {}) {
     hit.userData.film = film.id;
     grp.add(hit);
 
+    // 액자 바로 아래 큰 제목 명판 (벽면 부착 · 클릭하면 해당 포스터로 걸어감)
+    const plaqueCanvas = makeCanvas(1600, 318);
+    const plaqueTex = canvasTex(plaqueCanvas, { aniso });
+    const plaqueMat = new THREE.MeshBasicMaterial({ map: plaqueTex, toneMapped: false });
+    const plaqueBack = new THREE.Mesh(
+      new THREE.BoxGeometry(2.24, 0.48, 0.035),
+      new THREE.MeshStandardMaterial({ color: 0x14243f, roughness: 0.55, metalness: 0.15, envMapIntensity: 0.35 }),
+    );
+    plaqueBack.position.set(0, -0.99, -0.062);
+    plaqueBack.castShadow = false; plaqueBack.receiveShadow = false;
+    grp.add(plaqueBack);
+    const plaque = new THREE.Mesh(new THREE.PlaneGeometry(2.16, 0.43), plaqueMat);
+    plaque.position.set(0, -0.99, -0.04);
+    grp.add(plaque);
+    const plaqueHit = new THREE.Mesh(new THREE.PlaneGeometry(2.28, 0.52), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
+    plaqueHit.position.set(0, -0.99, -0.02);
+    plaqueHit.userData.film = film.id;
+    grp.add(plaqueHit);
+
     posterRoot.add(grp);
     const entry = {
       id: film.id, title: film.title, grp, img, imgMat, plate, plateMat, ribbon, halo, hit, frame, fillet,
+      plaque, plaqueMat, plaqueCanvas, plaqueTex, plaqueBack, plaqueHit, hits: [hit, plaqueHit], glow: 1,
       x: 0, stationX: 0, texLoaded: false, data: film,
     };
     posterById.set(film.id, entry);
 
-    // 제목 판 + 포스터 이미지 텍스처
+    // 제목 판 + 아래 큰 명판 + 포스터 이미지 텍스처
     entry.plateMat.map = drawTitlePlate(film);
     entry.plateMat.needsUpdate = true;
+    drawPlaque(entry, film);
     const posterUrl = film.poster || './logo.png';
     loadTexture(posterUrl).then((t) => {
       if (!t || posterById.get(film.id) !== entry) return;
       entry.imgMat.map = t;
-      entry.imgMat.emissiveMap = t;
-      entry.imgMat.emissiveIntensity = 0.3;
       entry.imgMat.needsUpdate = true;
       entry.texLoaded = true;
     });
@@ -658,7 +752,7 @@ export function createAcademyScene(container, opts = {}) {
   // 포스터 스포트라이트 풀 (최대 3개)
   const spotPool = [];
   for (let i = 0; i < 3; i++) {
-    const sp = new THREE.SpotLight(0xffedc6, 0, 11, 0.52, 0.7, 1.6);
+    const sp = new THREE.SpotLight(0xffedc6, 0, 10, 0.62, 0.9, 1.3);
     sp.position.set(0, 3.3, -1.7);
     sp.target.position.set(0, POSTER_Y, WALL_FRONT);
     scene.add(sp, sp.target);
@@ -698,7 +792,7 @@ export function createAcademyScene(container, opts = {}) {
       if (on) {
         s.sp.position.set(p.x, 3.32, -1.72);
         s.sp.target.position.set(p.x, POSTER_Y, WALL_FRONT + 0.06);
-        s.sp.intensity = 55;
+        s.sp.intensity = 14;
         s.fixture.position.set(p.x, 3.4, -1.95);
       }
     });
@@ -721,6 +815,14 @@ export function createAcademyScene(container, opts = {}) {
     for (const f of films) {
       let p = posterById.get(f.id);
       if (!p) p = makePosterMesh(f);
+      else {
+        const prev = p.data;
+        if (!prev || prev.title !== f.title || prev.tag !== f.tag || prev.length !== f.length) {
+          p.plateMat.map = drawTitlePlate(f);
+          p.plateMat.needsUpdate = true;
+          drawPlaque(p, f);
+        }
+      }
       p.title = f.title;
       p.ribbon.visible = !!f.watched;
       p.data = f;
@@ -758,53 +860,60 @@ export function createAcademyScene(container, opts = {}) {
   function drawFaceTexture() {
     const c = makeCanvas(512, 427), g = c.getContext('2d');
     g.lineCap = 'round'; g.lineJoin = 'round';
-    // 눈썹
-    g.strokeStyle = '#5c3f34'; g.lineWidth = 11;
-    g.beginPath(); g.moveTo(104, 136); g.quadraticCurveTo(152, 114, 204, 132); g.stroke();
-    g.beginPath(); g.moveTo(308, 132); g.quadraticCurveTo(360, 114, 408, 136); g.stroke();
-    // 볼터치
-    for (const cx of [76, 436]) {
-      const grd = g.createRadialGradient(cx, 302, 4, cx, 302, 64);
-      grd.addColorStop(0, 'rgba(255,132,142,.55)');
-      grd.addColorStop(1, 'rgba(255,132,142,0)');
-      g.fillStyle = grd; g.beginPath(); g.ellipse(cx, 302, 68, 42, 0, 0, Math.PI * 2); g.fill();
+    // 볼터치 (은은하고 따뜻한 핑크)
+    for (const cx of [104, 408]) {
+      const grd = g.createRadialGradient(cx, 306, 4, cx, 306, 70);
+      grd.addColorStop(0, 'rgba(255,152,150,.40)');
+      grd.addColorStop(.6, 'rgba(255,152,150,.14)');
+      grd.addColorStop(1, 'rgba(255,152,150,0)');
+      g.fillStyle = grd; g.beginPath(); g.ellipse(cx, 306, 72, 46, 0, 0, Math.PI * 2); g.fill();
     }
-    // 눈
-    for (const cx of [156, 356]) {
-      // 흰자 느낌의 부드러운 베이스
-      g.fillStyle = 'rgba(255,255,255,.55)';
-      g.beginPath(); g.ellipse(cx, 232, 46, 50, 0, 0, Math.PI * 2); g.fill();
-      // 홍채
-      const grd = g.createLinearGradient(0, 180, 0, 286);
-      grd.addColorStop(0, '#2c2e58'); grd.addColorStop(.55, '#44578f'); grd.addColorStop(1, '#86a2d8');
+    // 눈썹 (부드러운 갈색 · 가늘고 완만한 곡선)
+    g.strokeStyle = 'rgba(128,95,80,.78)'; g.lineWidth = 7;
+    g.beginPath(); g.moveTo(126, 164); g.quadraticCurveTo(166, 148, 206, 160); g.stroke();
+    g.beginPath(); g.moveTo(306, 160); g.quadraticCurveTo(346, 148, 386, 164); g.stroke();
+    // 눈 (동그랗고 순한 느낌)
+    for (const cx of [166, 346]) {
+      // 흰자 (부드러운 타원)
+      g.fillStyle = 'rgba(255,252,250,.95)';
+      g.beginPath(); g.ellipse(cx, 232, 40, 44, 0, 0, Math.PI * 2); g.fill();
+      // 윗눈꺼풀 그늘 (깊지 않은 은은한 음영)
+      const lid = g.createLinearGradient(0, 188, 0, 234);
+      lid.addColorStop(0, 'rgba(150,120,120,.20)'); lid.addColorStop(1, 'rgba(150,120,120,0)');
+      g.fillStyle = lid;
+      g.beginPath(); g.ellipse(cx, 232, 39, 43, 0, Math.PI, Math.PI * 2); g.fill();
+      // 홍채 (따뜻한 갈색)
+      const grd = g.createLinearGradient(0, 200, 0, 272);
+      grd.addColorStop(0, '#5c4539'); grd.addColorStop(.55, '#8e674e'); grd.addColorStop(1, '#c9a07c');
       g.fillStyle = grd;
-      g.beginPath(); g.ellipse(cx, 232, 38, 46, 0, 0, Math.PI * 2); g.fill();
-      // 동공
-      g.fillStyle = '#1b1d3c';
-      g.beginPath(); g.ellipse(cx, 236, 19, 25, 0, 0, Math.PI * 2); g.fill();
-      // 반짝임
-      g.fillStyle = '#ffffff';
-      g.beginPath(); g.arc(cx - 14, 210, 13, 0, Math.PI * 2); g.fill();
-      g.beginPath(); g.arc(cx + 15, 254, 6.5, 0, Math.PI * 2); g.fill();
-      // 속눈썹 (윗선)
-      g.strokeStyle = '#2a1f25'; g.lineWidth = 13;
-      g.beginPath(); g.ellipse(cx, 230, 45, 50, 0, Math.PI * 1.04, Math.PI * 1.96); g.stroke();
-      // 아랫선
-      g.strokeStyle = 'rgba(70,45,55,.35)'; g.lineWidth = 3.5;
-      g.beginPath(); g.ellipse(cx, 232, 37, 44, 0, Math.PI * 0.18, Math.PI * 0.82); g.stroke();
+      g.beginPath(); g.ellipse(cx, 234, 29, 34, 0, 0, Math.PI * 2); g.fill();
+      // 동공 (작고 둥글게)
+      g.fillStyle = '#3b2b26';
+      g.beginPath(); g.ellipse(cx, 236, 13, 16, 0, 0, Math.PI * 2); g.fill();
+      // 작은 흰 하이라이트
+      g.fillStyle = 'rgba(255,255,255,.96)';
+      g.beginPath(); g.arc(cx - 10, 220, 8.5, 0, Math.PI * 2); g.fill();
+      g.fillStyle = 'rgba(255,255,255,.72)';
+      g.beginPath(); g.arc(cx + 10, 250, 4.2, 0, Math.PI * 2); g.fill();
+      // 윗눈꺼풀 선 (얇고 부드러운 갈색)
+      g.strokeStyle = '#5e453b'; g.lineWidth = 6.5;
+      g.beginPath(); g.ellipse(cx, 232, 40, 44, 0, Math.PI * 1.08, Math.PI * 1.92); g.stroke();
+      // 아랫선 (아주 연하게)
+      g.strokeStyle = 'rgba(110,80,70,.25)'; g.lineWidth = 3;
+      g.beginPath(); g.ellipse(cx, 234, 31, 36, 0, Math.PI * 0.2, Math.PI * 0.8); g.stroke();
     }
-    // 속눈썹 끝 (왼/오)
-    g.strokeStyle = '#2a1f25'; g.lineWidth = 9;
-    g.beginPath(); g.moveTo(110, 216); g.lineTo(96, 204); g.stroke();
-    g.beginPath(); g.moveTo(402, 216); g.lineTo(416, 204); g.stroke();
-    // 코
-    g.strokeStyle = '#d89e86'; g.lineWidth = 6;
-    g.beginPath(); g.moveTo(247, 296); g.quadraticCurveTo(256, 304, 265, 296); g.stroke();
-    // 입 (미소)
-    g.strokeStyle = '#b65863'; g.lineWidth = 9;
-    g.beginPath(); g.moveTo(212, 338); g.quadraticCurveTo(256, 374, 300, 338); g.stroke();
-    g.fillStyle = 'rgba(214,112,124,.32)';
-    g.beginPath(); g.moveTo(212, 338); g.quadraticCurveTo(256, 374, 300, 338); g.quadraticCurveTo(256, 352, 212, 338); g.fill();
+    // 속눈썹 끝 (짧고 자연스럽게, 눈 바깥쪽만)
+    g.strokeStyle = 'rgba(94,69,59,.75)'; g.lineWidth = 4.5;
+    g.beginPath(); g.moveTo(129, 214); g.lineTo(118, 205); g.stroke();
+    g.beginPath(); g.moveTo(383, 214); g.lineTo(394, 205); g.stroke();
+    // 코 (작은 곡선)
+    g.strokeStyle = 'rgba(214,162,138,.9)'; g.lineWidth = 5;
+    g.beginPath(); g.moveTo(250, 300); g.quadraticCurveTo(256, 306, 262, 300); g.stroke();
+    // 입 (부드러운 미소)
+    g.strokeStyle = '#c26e74'; g.lineWidth = 7.5;
+    g.beginPath(); g.moveTo(222, 340); g.quadraticCurveTo(256, 366, 290, 340); g.stroke();
+    g.fillStyle = 'rgba(226,138,140,.28)';
+    g.beginPath(); g.moveTo(224, 341); g.quadraticCurveTo(256, 366, 288, 341); g.quadraticCurveTo(256, 352, 224, 341); g.fill();
     const t = canvasTex(c, { srgb: true });
     return t;
   }
@@ -1028,7 +1137,7 @@ export function createAcademyScene(container, opts = {}) {
   const state = {
     x: START_X, targetX: null, pendingFilm: null, vx: 0, hold: 0,
     phase: 0, walkAmt: 0, camX: START_X, nearFilm: null, hoverFilm: null,
-    suppress: new Set(), dwell: 0, dwellFilm: null, yaw: -0.86,
+    suppress: new Set(), dwell: 0, dwellFilm: null, yaw: IDLE_YAW, posterLook: 0,
   };
 
   function openFilm(id) {
@@ -1065,7 +1174,7 @@ export function createAcademyScene(container, opts = {}) {
   }
   function pickPoster() {
     raycaster.setFromCamera(ndc, camera);
-    const hits = raycaster.intersectObjects([...posterById.values()].map(p => p.hit), false);
+    const hits = raycaster.intersectObjects([...posterById.values()].flatMap(p => p.hits || [p.hit]), false);
     if (hits.length) return hits[0].object.userData.film;
     return null;
   }
@@ -1207,13 +1316,28 @@ export function createAcademyScene(container, opts = {}) {
     if (avatarParts) {
       avatarRoot.position.set(state.x, 0, AVATAR_Z);
       const p = avatarParts;
-      // 카메라를 바라보며 걷는 방향으로 살짝 몸을 트는 각도
-      const dx = camPos.x - state.x, dz = camPos.z - AVATAR_Z;
-      let yawTarget = Math.atan2(dx + state.vx / SPEED * 1.35, dz);
-      state.yaw = angLerp(state.yaw, yawTarget, 1 - Math.exp(-dt * 5));
+      const moving = Math.abs(state.vx) > 0.35;
+      const nearPoster = state.nearFilm ? posterById.get(state.nearFilm) : null;
+      let yawTarget;
+      if (moving) {
+        // 실제 이동 방향(atan2(dx, dz), 복도 ±X)으로 부드럽게 회전:
+        // +X로 걸으면 뒷모습, -X로 걸어오면 앞모습이 보임
+        yawTarget = Math.atan2(state.vx, 0);
+      } else if (nearPoster) {
+        // 액자 앞(관람 위치)에서는 미술관 벽(-Z)의 액자 쪽으로 몸을 틀어 감상하되,
+        // 살짝 카메라 쪽으로 열어 옆모습이 자연스럽게 보이도록
+        const toPoster = Math.atan2(nearPoster.x - state.x, (WALL_FRONT + 0.06) - AVATAR_Z);
+        const toCam = Math.atan2(camPos.x - state.x, camPos.z - AVATAR_Z);
+        yawTarget = angLerp(toPoster, toCam, 0.50);
+      } else {
+        // 서 있을 때는 복도 안쪽(+X)을 바라보는 자연스러운 뒷모습
+        yawTarget = IDLE_YAW;
+      }
+      state.yaw = angLerp(state.yaw, yawTarget, 1 - Math.exp(-dt * 4.6));
       p.yaw.rotation.y = state.yaw;
+      state.posterLook = damp(state.posterLook, (!moving && nearPoster) ? 1 : 0, 5, dt);
       p.lean.rotation.z = -state.vx / SPEED * 0.055;
-      p.lean.rotation.x = 0; // (facing camera; forward lean via body not needed)
+      p.lean.rotation.x = 0; // (forward lean via body not needed)
       const sinp = Math.sin(state.phase);
       const w = state.walkAmt;
       p.legL.rotation.x = sinp * 0.62 * w;
@@ -1224,7 +1348,7 @@ export function createAcademyScene(container, opts = {}) {
       p.armR.rotation.z = 0.14 + 0.03 * w;
       p.body.position.y = Math.abs(Math.sin(state.phase)) * 0.026 * w + Math.sin(elapsed * 1.7) * 0.004;
       p.headGroup.rotation.z = Math.sin(elapsed * 0.9) * 0.022 + sinp * 0.028 * w;
-      p.headGroup.rotation.x = Math.sin(elapsed * 1.25) * 0.014;
+      p.headGroup.rotation.x = Math.sin(elapsed * 1.25) * 0.014 - 0.10 * state.posterLook;
       p.headGroup.position.y = 1.30 + Math.abs(Math.sin(state.phase)) * 0.012 * w;
     }
 
@@ -1241,13 +1365,14 @@ export function createAcademyScene(container, opts = {}) {
       const p = posterById.get(id);
       if (!p) continue;
       const active = id === state.nearFilm || id === state.hoverFilm;
-      const target = active ? (id === state.hoverFilm ? 1 : 0.8) : 0;
+      const target = active ? (id === state.hoverFilm ? 0.6 : 0.4) : 0;
       const cur = p.halo.material.opacity;
       p.halo.material.opacity = damp(cur, target, 9, dt);
       const sc = damp(p.grp.scale.x, active ? 1.035 : 1, 9, dt);
       p.grp.scale.setScalar(sc);
       p.grp.position.y = POSTER_Y + Math.sin(elapsed * 1.4 + p.x) * (active ? 0.012 : 0.003);
-      p.imgMat.emissiveIntensity = damp(p.imgMat.emissiveIntensity, active ? 0.55 : 0.30, 8, dt);
+      p.glow = damp(p.glow ?? 1, active ? 1.08 : 1, 8, dt);
+      if (p.imgMat.color) p.imgMat.color.setScalar(p.glow);
     }
 
     renderer.render(scene, camera);
@@ -1273,12 +1398,22 @@ export function createAcademyScene(container, opts = {}) {
       const r = dom.getBoundingClientRect();
       return { x: r.left + (v.x * 0.5 + 0.5) * r.width, y: r.top + (-v.y * 0.5 + 0.5) * r.height, visible: v.z < 1 && Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1 };
     },
+    getPlaqueScreen(id) {
+      const p = posterById.get(id);
+      if (!p) return null;
+      const v = new THREE.Vector3();
+      p.plaque.getWorldPosition(v);
+      v.project(camera);
+      const r = dom.getBoundingClientRect();
+      return { x: r.left + (v.x * 0.5 + 0.5) * r.width, y: r.top + (-v.y * 0.5 + 0.5) * r.height, visible: v.z < 1 && Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1 };
+    },
     getDebug() {
       return {
         x: state.x, vx: state.vx, camX: state.camX, nearFilm: state.nearFilm,
         posters: posterOrder.map(id => ({ id, x: posterById.get(id)?.x, stationX: posterById.get(id)?.stationX, texLoaded: posterById.get(id)?.texLoaded })),
         drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles,
         webgl: !!renderer.getContext(), gender: avatarGender, contextLostCount,
+        yaw: state.yaw, posterLook: state.posterLook, walkAmt: state.walkAmt,
       };
     },
     teleport(x) { state.x = clamp(x, X_MIN, X_MAX); state.targetX = null; state.camX = state.x; state.vx = 0; state.suppress.clear(); },

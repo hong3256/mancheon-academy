@@ -1,20 +1,25 @@
 /**
- * 만천초 영상 교육원 — Google Apps Script 백엔드 (v1.0.0)
+ * 만천초 영상 교육원 — Google Apps Script 백엔드 (v1.1.0)
  * ------------------------------------------------------------------
  * Google Drive의 'mancheonedu' 폴더에 교직원이 올려 둔 영상 파일을
  * 그대로 목록(?action=list)으로 읽어 와 3D 복도에 자동으로 전시합니다.
  *
  * 기본 폴더: FOLDER_ID = 1FWaaYzI4hnHStMMnjDdHkP-5ZtaELm6k
- *  - 폴더 ID로 열지 못하면 이름 'mancheonedu' → 'macheonedu'(채팅 오타) 순서로
+ *  - 폴더 ID로 열지 못하면 이름 'mancheonedu' → 'macheonedu'(자칭 오타) 순서로
  *    폴더를 찾고, 그래도 없으면 'mancheonedu' 폴더를 새로 만듭니다.
  *
  * 지원 동작
- *  GET  ?action=ping   → { ok:true, version:'1.0.0', ... }
- *  GET  ?action=list   → { ok:true, version:'1.0.0', videos:[ ... ] }
+ *  GET  ?action=ping   → { ok:true, version:'1.1.0', ... }
+ *  GET  ?action=list   → { ok:true, version:'1.1.0', videos:[ { ..., campaignId } ] }
  *  POST { action:'adminCheck',  pin }
  *  POST { action:'adminUpload', pin, title, category, durationLabel, mimeType,
- *         fileName, posterDataUrl, videoBase64 }
+ *         fileName, posterDataUrl, videoBase64, campaignId }
+ *  POST { action:'adminSetCampaign', pin, id, campaignId }  → 영상에 연결할 회람 변경
  *  POST { action:'adminDelete', pin, id }   → 휴지통으로 이동
+ *
+ * 영상에 연결할 회람(campaignId)은 Drive 파일 설명에 JSON으로 저장합니다:
+ *   file.setDescription(JSON.stringify({ campaignId: '2026-safety-01' }))
+ * (예전 버전은 설명에 제목만 글자로 저장했는데, 그런 파일은 campaignId 없음으로 읽습니다.)
  *
  * 배포 방법
  *  1) https://script.google.com → 새 프로젝트 → 이 파일 내용을 붙여 넣습니다.
@@ -26,9 +31,11 @@
  *       - 액세스 권한: 모든 사용자
  *  4) 나온 /exec 주소를 '만천초 영상 교육원' 페이지의
  *     🔐 관리자 → Apps Script URL 칸에 넣습니다. (또는 app.js의 SCRIPT_URL 상수)
+ *  5) 이미 배포한 적이 있으면 [배포 → 배포 관리 → 편집(연필) → 버전: 새 버전 → 배포]로
+ *     올리면 /exec 주소는 그대로이고 새 기능이 적용됩니다.
  */
 
-var VERSION = '1.0.0';
+var VERSION = '1.1.0';
 
 /* 사용자 드라이브의 'mancheonedu' 폴더 (기본 폴더) */
 var FOLDER_ID = '1FWaaYzI4hnHStMMnjDdHkP-5ZtaELm6k';
@@ -76,6 +83,7 @@ function doPost(e) {
     if (action === 'list') return ok_({ version: VERSION, videos: listVideos_() });
     if (action === 'adminCheck') return adminCheck_(body);
     if (action === 'adminUpload') return adminUpload_(body);
+    if (action === 'adminSetCampaign') return adminSetCampaign_(body);
     if (action === 'adminDelete') return adminDelete_(body);
 
     return fail_('UNKNOWN_ACTION', '알 수 없는 요청입니다: ' + action);
@@ -163,9 +171,32 @@ function publicRow_(file) {
     fileName: name,
     mimeType: file.getMimeType(),
     posterDataUrl: '',
+    campaignId: campaignIdOf_(file),
     createdAt: Utilities.formatDate(file.getDateCreated(), TZ, 'yyyy-MM-dd HH:mm:ss'),
     url: 'https://drive.google.com/file/d/' + id + '/view'
   };
+}
+
+/** Drive 파일 설명에서 연결된 회람 id를 읽습니다. { "campaignId": "..." } */
+function campaignIdOf_(file) {
+  try {
+    var raw = String(file.getDescription() || '').trim();
+    if (!raw) return '';
+    try {
+      var j = JSON.parse(raw);
+      if (j && typeof j === 'object') return String(j.campaignId || '').trim();
+    } catch (e) {
+      /* 예전 버전은 설명에 제목을 글자그대로 저장했습니다. */
+    }
+  } catch (e) { /* 무시 */ }
+  return '';
+}
+
+/** 파일 설명에 연결할 회람 id를 JSON으로 저장합니다. */
+function setCampaignIdOnFile_(file, campaignId) {
+  var cid = String(campaignId || '').trim();
+  file.setDescription(JSON.stringify({ campaignId: cid }));
+  return cid;
 }
 
 function listVideos_() {
@@ -209,6 +240,7 @@ function adminUpload_(body) {
   var fileName = String(body.fileName || (title + '.mp4')).trim();
   var posterDataUrl = String(body.posterDataUrl || '');
   var videoBase64 = String(body.videoBase64 || '');
+  var campaignId = String(body.campaignId || '').trim();
 
   if (!title) return fail_('BAD_REQUEST', '영상 제목이 없습니다.');
   if (!videoBase64) return fail_('BAD_REQUEST', '영상 파일이 없습니다.');
@@ -232,7 +264,8 @@ function adminUpload_(body) {
   } catch (e) {
     /* 공유 설정이 막힌 조직도 있어 파일 생성은 유지합니다. */
   }
-  try { if (title) file.setDescription(title); } catch (e) {}
+  /* 연결할 회람(campaignId)은 Drive 파일 설명에 JSON으로 저장 → ?action=list 응답에 그대로 내려갑니다. */
+  try { setCampaignIdOnFile_(file, campaignId); } catch (e) { /* 설명 저장 실패해도 업로드는 유지 */ }
 
   var fileId = file.getId();
   var createdAt = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd HH:mm:ss');
@@ -247,12 +280,37 @@ function adminUpload_(body) {
       driveFileId: fileId,
       fileName: fileName,
       posterDataUrl: posterDataUrl,
+      campaignId: campaignId,
       createdAt: createdAt,
       url: 'https://drive.google.com/file/d/' + fileId + '/view'
     },
+    campaignId: campaignId,
     driveFileId: fileId,
     driveUrl: 'https://drive.google.com/file/d/' + fileId + '/view'
   });
+}
+
+/** 관리자: 기존 영상에 연결할 회람을 바꿉니다. */
+function adminSetCampaign_(body) {
+  if (!pinOk_(body)) return fail_('BAD_PIN', '비밀번호가 맞지 않습니다.');
+  var id = String(body.id || '').trim();
+  if (!id) return fail_('BAD_REQUEST', 'id 값이 없습니다.');
+
+  var file = null;
+  try { file = DriveApp.getFileById(id); } catch (e) { file = null; }
+  if (!file) {
+    var alt = id.replace(/^drive:/, '');
+    if (alt !== id) { try { file = DriveApp.getFileById(alt); } catch (e) { file = null; } }
+  }
+  if (!file) return fail_('NOT_FOUND', '해당 영상을 찾지 못했습니다.');
+
+  var campaignId = String(body.campaignId || '').trim();
+  try {
+    setCampaignIdOnFile_(file, campaignId);
+  } catch (e) {
+    return fail_('SAVE_FAILED', '회람 연결을 저장하지 못했습니다: ' + errText_(e));
+  }
+  return ok_({ id: file.getId(), campaignId: campaignId });
 }
 
 function adminDelete_(body) {

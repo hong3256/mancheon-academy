@@ -175,6 +175,12 @@
             <input id="mediaTag" type="text" maxlength="12" autocomplete="off" placeholder="예: 안전보건" value="추가 교육영상">
           </label>
         </div>
+        <label class="field">연결할 회람
+          <select id="mediaCampaign" class="select-input" aria-label="연결할 회람"></select>
+        </label>
+        <p class="muted small">연결한 회람은 시청을 마치면 그 회람 회람서명 화면으로 이어집니다. '연결 안 함'은 시청 완료만 기록합니다.</p>
+        <p id="campaignState" class="muted small" role="status">회람 목록을 확인하고 있어요…</p>
+        <div class="tools"><button type="button" id="reloadCampaigns">회람 목록 새로고침</button></div>
         <p id="uploadStatus" class="upload-status" role="status"></p>
         <div class="tools"><button type="submit" class="primary" id="submitMedia">포스터 등록</button></div>
       </form>

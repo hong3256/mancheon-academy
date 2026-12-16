@@ -5,6 +5,8 @@ const $ = (id) => document.getElementById(id);
 
 const SIGN_BASE = 'https://hong3256.github.io/mancheon-edu/';
 const ADMIN_PIN = '0629';
+/* 만천초 회람서명 서버 — 활성 회람(campaigns) 목록을 읽어 영상별로 연결합니다. */
+const EDU_STATE_URL = 'https://script.google.com/macros/s/AKfycbzgyQ32KQyvOWgZIvQU6A4zqNWlhu_2AD37rhFj8TH9HoVIkPWtvcVnuYZK_Hfci5ubCw/exec?action=state';
 
 /* Apps Script 웹앱 /exec 주소를 여기에 넣으면 Google Drive 'mancheonedu' 폴더의
    영상들이 3D 복도에 자동으로 추가 전시됩니다. (관리자 화면에서 입력한 주소가 우선) */
@@ -12,6 +14,9 @@ const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzq_N3kIVRN9MCp56nHY
 const SCRIPT_URL_KEY = 'mancheon-academy-script-url';
 const PROFILE_KEY = 'mancheon-academy-profile-v1';
 const WATCHED_KEY = 'mancheon-academy-watched-v1';
+const CAMPAIGN_KEY = 'mancheon-academy-campaigns-v1';
+/* 기본 내장 영상의 기본 회람 연결 (관리자가 바꾼 선택값이 항상 우선) */
+const DEFAULT_CAMPAIGN = { committee: '2026-safety-01' };
 const MAX_FILMS = 12;
 
 const BASE_VIDEOS = [
@@ -50,6 +55,55 @@ try {
   const w = JSON.parse(localStorage.getItem(WATCHED_KEY) || '{}');
   if (w && typeof w === 'object' && !Array.isArray(w)) watched = w;
 } catch (e) { /* ignore */ }
+
+/* 기본 내장 영상(및 이 기기 전용 설정)의 영상 id → 연결할 회람 id ('' 이면 연결 안 함) */
+let campaignOverrides = {};
+try {
+  const c = JSON.parse(localStorage.getItem(CAMPAIGN_KEY) || '{}');
+  if (c && typeof c === 'object' && !Array.isArray(c)) campaignOverrides = c;
+} catch (e) { /* ignore */ }
+function persistCampaignOverrides() {
+  try { localStorage.setItem(CAMPAIGN_KEY, JSON.stringify(campaignOverrides)); } catch (e) { /* ignore */ }
+}
+
+/* 만천초 회람서명 서버에서 읽어 온 회람 목록 */
+let eduCampaigns = [];
+let eduCampaignsLoaded = false;
+let eduCampaignsError = '';
+function findEduCampaign(id) {
+  const k = String(id || '');
+  if (!k) return null;
+  return eduCampaigns.find((c) => String(c.campaignId) === k) || null;
+}
+function campaignShortTitle(id) {
+  const c = findEduCampaign(id);
+  if (!c) return String(id || '');
+  return c.title || c.material || String(id || '');
+}
+/* 이 영상에 연결된 회람 id (연결 안 함이면 '') */
+function getFilmCampaign(id) {
+  const f = videos.get(id);
+  if (!f) return '';
+  if (f.base) {
+    if (Object.prototype.hasOwnProperty.call(campaignOverrides, id)) return String(campaignOverrides[id] || '');
+    return String(DEFAULT_CAMPAIGN[id] || '');
+  }
+  return String(f.campaignId || '');
+}
+function campaignChoices(selectedId) {
+  const sel = String(selectedId || '');
+  const active = eduCampaigns.filter((c) => c && c.campaignId && (c.active !== false || String(c.campaignId) === sel));
+  const out = [{ id: '', label: '연결 안 함 (단순 시청)' }];
+  for (const c of active) {
+    const mat = String(c.material || '');
+    const label = (c.title || c.campaignId)
+      + (mat ? ' — ' + (mat.length > 26 ? mat.slice(0, 25) + '…' : mat) : '')
+      + (c.active === false ? ' (마감)' : '');
+    out.push({ id: String(c.campaignId), label });
+  }
+  if (sel && !out.some((o) => o.id === sel)) out.push({ id: sel, label: sel + ' (연결됨 · 목록에 없음)' });
+  return out;
+}
 
 let scene = null;
 let sceneReadyResolve;
@@ -138,7 +192,7 @@ function refreshScenePosters() {
   if (!scene) return;
   scene.syncPosters(order.map((id) => {
     const f = videos.get(id);
-    return { id: f.id, title: f.title, tag: f.tag, poster: f.poster, watched: !!watched[f.id] };
+    return { id: f.id, title: f.title, tag: f.tag, length: f.length || '', poster: f.poster, watched: !!watched[f.id] };
   }));
 }
 function renderChips() {
@@ -175,7 +229,11 @@ function updateUserUI() {
 }
 function updateSignShortcut() {
   const name = (state.profile.name || '').trim();
-  $('signShortcut').href = SIGN_BASE + (name ? '?name=' + encodeURIComponent(name) : '');
+  const act = eduCampaigns.find((c) => c.active !== false) || null;
+  const q = [];
+  if (act && act.campaignId) q.push('c=' + encodeURIComponent(act.campaignId));
+  if (name) q.push('name=' + encodeURIComponent(name));
+  $('signShortcut').href = SIGN_BASE + (q.length ? '?' + q.join('&') : '');
 }
 function updateNearHint() {
   if (!nearFilm || !entered || watchDialog.open || adminDialog.open || entryOpen) { nearTip.hidden = true; return; }
@@ -292,6 +350,14 @@ video.addEventListener('ended', () => {
   else $('watchStatus').textContent = '건너뛴 부분이 있어 시청 완료로 기록되지 않았어요. 처음부터 끝까지 재생해 주세요.';
 });
 
+function signUrlFor(campaignId) {
+  const q = [];
+  if (campaignId) q.push('c=' + encodeURIComponent(campaignId));
+  const name = (state.profile.name || '').trim();
+  if (name) q.push('name=' + encodeURIComponent(name));
+  return SIGN_BASE + (q.length ? '?' + q.join('&') : '');
+}
+
 function completeWatch(id) {
   if (!id) return;
   watched[id] = true;
@@ -302,20 +368,29 @@ function completeWatch(id) {
   if (adminUnlocked) renderAdminList();
   const card = $('watchCard');
   card.classList.add('complete');
-  $('watchStatus').textContent = '시청 완료! 만천초 회람서명 화면으로 이동합니다…';
-  watchSign.hidden = false;
-  watchSign.disabled = false;
-  watchSign.textContent = '✍️ 만천초 회람서명 하러 가기';
   updateProgressBar();
-  clearTimeout(redirectTimer);
-  redirectTimer = setTimeout(goSign, 1500);
+  clearTimeout(redirectTimer); redirectTimer = null;
+  const cid = getFilmCampaign(id);
+  if (cid) {
+    const label = campaignShortTitle(cid);
+    $('watchStatus').textContent = '시청 완료! 「' + label + '」 회람서명 화면으로 이동합니다…';
+    watchSign.hidden = false;
+    watchSign.disabled = false;
+    watchSign.textContent = '✍️ ' + label + ' 회람서명 하러 가기';
+    redirectTimer = setTimeout(() => goSign(cid), 1500);
+  } else {
+    // 회람과 연결되지 않은 영상: 시청 완료만 표시하고 회람서명으로 넘어가지 않음
+    $('watchStatus').textContent = '시청 완료! 이 영상은 회람서명과 연결되어 있지 않습니다.';
+    watchSign.hidden = true;
+    watchSign.disabled = true;
+    watchSign.textContent = '✍️ 만천초 회람서명 하러 가기';
+  }
 }
 
-function goSign() {
+function goSign(campaignId) {
   if (redirecting) return;
   redirecting = true;
-  const name = (state.profile.name || '').trim();
-  window.location.href = SIGN_BASE + '?name=' + encodeURIComponent(name);
+  window.location.href = signUrlFor(campaignId || '');
 }
 window.addEventListener('pageshow', (e) => { if (e.persisted) redirecting = false; });
 
@@ -327,10 +402,13 @@ function toEmbed(film) {
   video.hidden = true;
   embedWrap.hidden = false;
   embed.src = 'https://drive.google.com/file/d/' + encodeURIComponent(film.driveId) + '/preview';
-  $('watchStatus').textContent = 'Google Drive 플레이어로 재생합니다. 시청을 마치면 아래 버튼을 눌러 서명해 주세요.';
+  $('watchStatus').textContent = 'Google Drive 플레이어로 재생합니다. 시청을 마치면 아래 버튼을 눌러 주세요.';
   watchSign.hidden = false;
   watchSign.disabled = false;
-  watchSign.textContent = '✍️ 시청 완료 · 만천초 회람서명 하러 가기';
+  const embedCid = getFilmCampaign(film.id);
+  watchSign.textContent = embedCid
+    ? ('✍️ 시청 완료 · ' + campaignShortTitle(embedCid) + ' 회람서명 하러 가기')
+    : '✅ 시청 완료로 표시';
   updateProgressBar();
 }
 
@@ -357,9 +435,15 @@ function openFilm(id) {
   embed.removeAttribute('src');
   video.hidden = false;
   $('progressFill').style.width = '0%';
-  $('watchStatus').textContent = watched[film.id]
-    ? '이미 시청을 마친 영상입니다. 끝까지 재생하면 만천초 회람서명 화면으로 이동합니다.'
-    : '끝까지 재생하면 시청 완료로 기록되고 만천초 회람서명 화면으로 이동합니다.';
+  const filmCid = getFilmCampaign(film.id);
+  if (filmCid) {
+    const label = campaignShortTitle(filmCid);
+    $('watchStatus').textContent = (watched[film.id] ? '이미 시청을 마친 영상입니다. ' : '')
+      + '끝까지 재생하면 시청 완료로 기록되고 「' + label + '」 회람서명 화면으로 이동합니다.';
+  } else {
+    $('watchStatus').textContent = (watched[film.id] ? '이미 시청을 마친 영상입니다. ' : '')
+      + '끝까지 재생하면 시청 완료로 기록됩니다. (회람서명과 연결되지 않은 영상입니다.)';
+  }
 
   const src = film.src || (film.driveId ? driveStreamUrl(film.driveId) : '');
   if (!src) { $('watchStatus').textContent = '영상 주소를 찾지 못했어요.'; return; }
@@ -372,14 +456,30 @@ function openFilm(id) {
 }
 
 watchSign.addEventListener('click', () => {
-  if (embedMode && currentFilm) {
-    watched[currentFilm] = true;
-    persistWatched();
-    updateBadge();
-    renderChips();
-    if (scene) scene.setWatched(currentFilm, true);
+  if (!watchDialog.open) return;
+  const id = lastOpenedFilm;
+  if (!id) return;
+  const cid = getFilmCampaign(id);
+  if (embedMode) {
+    if (!watched[id]) {
+      watched[id] = true;
+      persistWatched();
+      updateBadge();
+      renderChips();
+      if (scene) scene.setWatched(id, true);
+      if (adminUnlocked) renderAdminList();
+    }
+    if (cid) { goSign(cid); return; }
+    /* 회람과 연결되지 않은 영상: 시청 완료 표시만 하고 이동하지 않음 */
+    clearTimeout(redirectTimer); redirectTimer = null;
+    $('watchCard').classList.add('complete');
+    $('watchStatus').textContent = '시청 완료! 이 영상은 회람서명과 연결되어 있지 않습니다.';
+    watchSign.hidden = true;
+    watchSign.disabled = true;
+    updateProgressBar();
+    return;
   }
-  goSign();
+  if (cid) goSign(cid);
 });
 
 watchDialog.addEventListener('close', () => {
@@ -516,7 +616,11 @@ function addRemoteVideo(v) {
   const fileName = v.fileName || v.name || '';
   const title = (v.title || cleanTitleFromFile(fileName) || '추가 교육영상').trim();
   const id = 'drive:' + driveId;
-  if (videos.has(id)) return 'exists';
+  if (videos.has(id)) {
+    const ex = videos.get(id);
+    if (ex && v.campaignId !== undefined) ex.campaignId = String(v.campaignId || '');
+    return 'exists';
+  }
   // 기본 내장 3편과 파일명 또는 제목이 같으면 중복으로 제외
   if (BASE_KEYS.has(normKey(fileName)) || BASE_KEYS.has(normKey(title))) return 'dup';
   // 이미 같은 제목의 영상이 있으면 중복 제외
@@ -527,7 +631,7 @@ function addRemoteVideo(v) {
     id, title, tag: v.category || 'Google Drive', src: '', poster,
     length: v.durationLabel || '', driveId,
     driveUrl: 'https://drive.google.com/file/d/' + driveId + '/view',
-    fileName, remote: true,
+    fileName, remote: true, campaignId: String(v.campaignId || ''),
   });
   order.push(id);
   refreshAll();
@@ -593,7 +697,7 @@ function addLocalFilm(row) {
   videos.set(row.id, {
     id: row.id, title: row.title || '추가 교육영상', tag: row.tag || '추가 교육영상',
     src, poster: row.poster || defaultPoster(row.title, row.tag), length: row.length || '',
-    local: true, fileName: row.fileName || '',
+    local: true, fileName: row.fileName || '', campaignId: String(row.campaignId || ''),
   });
   order.push(row.id);
 }
@@ -681,6 +785,7 @@ function unlockAdmin() {
   renderAdminList();
   updateUploadHelp();
   loadServerList(true);
+  loadEduCampaigns(true);
 }
 $('adminLogin').addEventListener('submit', (e) => {
   e.preventDefault();
@@ -711,6 +816,85 @@ $('saveScriptUrl').addEventListener('click', async () => {
   }
 });
 $('reloadList').addEventListener('click', () => loadServerList());
+$('reloadCampaigns').addEventListener('click', () => loadEduCampaigns(false));
+
+/* ───────────── 영상별 회람 연결 (만천초 회람서명 서버) ───────────── */
+async function loadEduCampaigns(quiet) {
+  const st = $('campaignState');
+  if (st && !quiet) st.textContent = '만천초 회람서명 서버에서 회람 목록을 불러오는 중이에요…';
+  try {
+    const res = await fetchJson(EDU_STATE_URL);
+    const list = Array.isArray(res && res.campaigns) ? res.campaigns : (res && res.campaign && res.campaign.campaignId ? [res.campaign] : []);
+    eduCampaigns = list.filter((c) => c && c.campaignId);
+    eduCampaignsLoaded = true;
+    eduCampaignsError = '';
+    if (st) {
+      const n = eduCampaigns.filter((c) => c.active !== false).length;
+      st.textContent = '만천초 회람서명 서버 연결됨 · 진행 중인 회람 ' + n + '개' + (n ? '' : ' (관리자에서 새 회람을 만들면 여기에 나타나요)');
+    }
+  } catch (e) {
+    eduCampaignsError = e && e.message ? e.message : '오류';
+    if (st) st.textContent = '회람 목록을 불러오지 못했어요 (' + eduCampaignsError + '). 잠시 후 [회람 목록 새로고침]을 눌러 주세요.';
+  }
+  renderCampaignControls();
+  updateSignShortcut();
+}
+
+function fillCampaignSelect(sel, selectedId) {
+  if (!sel) return;
+  sel.replaceChildren();
+  for (const o of campaignChoices(selectedId)) {
+    const opt = document.createElement('option');
+    opt.value = o.id; opt.textContent = o.label;
+    sel.append(opt);
+  }
+  sel.value = String(selectedId || '');
+}
+
+function renderCampaignControls() {
+  const up = $('mediaCampaign');
+  if (up) fillCampaignSelect(up, up.value || '');
+  if (adminUnlocked) renderAdminList();
+}
+
+async function setFilmCampaign(id, campaignId) {
+  const f = videos.get(id);
+  if (!f) return;
+  campaignId = String(campaignId || '');
+  if (f.base) {
+    // 기본 내장 영상: 이 기기에 선택값을 저장 (기본값보다 관리자 선택값 우선)
+    if (campaignId === String(DEFAULT_CAMPAIGN[id] || '')) delete campaignOverrides[id];
+    else campaignOverrides[id] = campaignId;
+    persistCampaignOverrides();
+    renderAdminList();
+    return;
+  }
+  if (f.remote) {
+    const url = scriptUrl();
+    if (!url) { alert('서버 주소가 없어 회람 연결을 저장하지 못했어요.'); renderAdminList(); return; }
+    try {
+      const res = await fetchJson(url, {
+        method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action: 'adminSetCampaign', pin: ADMIN_PIN, id: f.driveId || id, campaignId }),
+      });
+      if (!res || res.ok !== true) throw new Error(res && res.message ? res.message : '저장하지 못했어요.');
+      f.campaignId = campaignId;
+      renderAdminList();
+    } catch (e) {
+      alert('회람 연결을 저장하지 못했어요: ' + (e && e.message ? e.message : '오류')
+        + '\nApps Script에 새 Code.gs(v1.1.0)를 붙여 넣고 [배포 → 배포 관리 → 편집 → 버전: 새 버전 → 배포]로 올렸는지 확인해 주세요.');
+      renderAdminList();
+    }
+    return;
+  }
+  // 이 기기에만 저장된 영상(IndexedDB)
+  f.campaignId = campaignId;
+  try {
+    const row = await tx('readonly', (s) => s.get(id));
+    if (row) { row.campaignId = campaignId; await tx('readwrite', (s) => s.put(row)); }
+  } catch (e) { /* ignore */ }
+  renderAdminList();
+}
 
 function renderAdminList() {
   const ul = $('adminList');
@@ -725,6 +909,25 @@ function renderAdminList() {
     sm.textContent = [f.tag, f.length, f.base ? '기본 내장' : f.remote ? 'Google Drive' : '이 기기 저장'].filter(Boolean).join(' · ');
     info.append(b, sm);
     li.append(info);
+    // 영상별 연결할 회람 선택
+    {
+      const curCid = getFilmCampaign(id);
+      const wrap = document.createElement('label');
+      wrap.className = 'camp-pick';
+      const cap = document.createElement('span'); cap.textContent = '연결할 회람';
+      const sel = document.createElement('select');
+      sel.className = 'camp-select';
+      sel.setAttribute('aria-label', f.title + ' — 연결할 회람');
+      for (const o of campaignChoices(curCid)) {
+        const opt = document.createElement('option');
+        opt.value = o.id; opt.textContent = o.label;
+        sel.append(opt);
+      }
+      sel.value = curCid;
+      sel.addEventListener('change', () => setFilmCampaign(id, sel.value));
+      wrap.append(cap, sel);
+      li.append(wrap);
+    }
     if (f.base) {
       const em = document.createElement('em'); em.textContent = '기본'; li.append(em);
     } else {
@@ -787,6 +990,7 @@ $('uploadForm').addEventListener('submit', async (e) => {
   const file = $('mediaFile').files[0];
   const title = $('mediaTitle').value.trim();
   const tag = $('mediaTag').value.trim() || '추가 교육영상';
+  const campaignId = ($('mediaCampaign') && $('mediaCampaign').value) || '';
   const st = $('uploadStatus');
   const button = $('submitMedia');
   if (!file || !title) { st.textContent = '영상 파일과 포스터 제목을 모두 입력해 주세요.'; return; }
@@ -805,11 +1009,11 @@ $('uploadForm').addEventListener('submit', async (e) => {
         method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({
           action: 'adminUpload', pin: ADMIN_PIN, title, category: tag, durationLabel: length,
-          mimeType: file.type || 'video/mp4', fileName: file.name, posterDataUrl: poster, videoBase64: base64,
+          mimeType: file.type || 'video/mp4', fileName: file.name, posterDataUrl: poster, videoBase64: base64, campaignId,
         }),
       });
       if (!res || res.ok !== true) throw new Error(res && res.message ? res.message : '업로드하지 못했어요.');
-      const v = res.video || { id: res.id, driveFileId: res.driveFileId, title, category: tag, durationLabel: length, posterDataUrl: poster, fileName: file.name };
+      const v = res.video || { id: res.id, driveFileId: res.driveFileId, title, category: tag, durationLabel: length, posterDataUrl: poster, fileName: file.name, campaignId };
       const r = addRemoteVideo(v);
       if (r === 'added' || r === 'exists') {
         st.textContent = "Google Drive 'mancheonedu' 폴더에 올리고 복도에 포스터를 걸었어요. 모든 교직원 화면에도 표시됩니다.";
@@ -818,13 +1022,14 @@ $('uploadForm').addEventListener('submit', async (e) => {
       }
       refreshAll();
     } else {
-      const row = { id: 'local:' + crypto.randomUUID(), title, tag, length, poster, data: file, fileName: file.name };
+      const row = { id: 'local:' + crypto.randomUUID(), title, tag, length, poster, data: file, fileName: file.name, campaignId };
       await tx('readwrite', (s) => s.add(row));
       addAndRefreshLocal(row);
       st.textContent = '이 기기(브라우저)에만 저장했어요. Apps Script URL을 연결하면 Google Drive ‘mancheonedu’ 폴더에 올라가 모든 교직원 화면에 보입니다.';
     }
     $('uploadForm').reset();
     $('mediaTag').value = '추가 교육영상';
+    fillCampaignSelect($('mediaCampaign'), '');
   } catch (err) {
     st.textContent = err && err.message && err.message.includes('영상에서') ? err.message : '올리지 못했어요: ' + (err && err.message ? err.message : '오류');
   } finally {
@@ -846,6 +1051,7 @@ renderChips();
 updateBadge();
 loadLocalVideos();
 loadServerList(true);
+loadEduCampaigns(true);
 
 window.__academyApp = {
   getState: () => ({
