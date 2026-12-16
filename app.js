@@ -1,5 +1,5 @@
 /* 만천초 교육시청 & 갤러리 — UI · 영상 시청 · 관리자 · Drive 연동 */
-import { createAcademyScene } from './scene3d.js?v=20261216i';
+import { createAcademyScene } from './scene3d.js?v=20261216j';
 
 const $ = (id) => document.getElementById(id);
 
@@ -521,11 +521,25 @@ document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('cli
   if (d && d.open) d.close();
 }));
 
-/* ───────────── 이동 입력 ───────────── */
+/* ───────────── 이동 입력 (화면 기준 2축: 앞뒤·좌우) ───────────── */
+// 화면을 바라보는 방향 기준 — ▲/W = 앞, ▼/S = 뒤, ◀/A = 왼쪽, ▶/D = 오른쪽
 const MOVE_KEYS = {
-  ArrowRight: 1, ArrowUp: 1, d: 1, D: 1, w: 1, W: 1,
-  ArrowLeft: -1, ArrowDown: -1, a: -1, A: -1, s: -1, S: -1,
+  ArrowUp: { x: 0, z: 1 }, w: { x: 0, z: 1 },
+  ArrowDown: { x: 0, z: -1 }, s: { x: 0, z: -1 },
+  ArrowLeft: { x: -1, z: 0 }, a: { x: -1, z: 0 },
+  ArrowRight: { x: 1, z: 0 }, d: { x: 1, z: 0 },
 };
+const pressedKeys = new Set();
+function moveKeyOf(e) {
+  const k = e.key && e.key.length === 1 ? e.key.toLowerCase() : e.key;
+  return MOVE_KEYS[k] ? k : '';
+}
+// 누르고 있는 키를 합쳐 한 번에 전달(대각선 이동도 자연스럽게)
+function applyMoveKeys() {
+  let x = 0, z = 0;
+  for (const k of pressedKeys) { const v = MOVE_KEYS[k]; x += v.x; z += v.z; }
+  if (scene) scene.setHold2D(x, z);
+}
 function inputBlocked(e) {
   if (!entered || entryOpen || watchDialog.open || adminDialog.open || artDialog.open || slangDialog.open) return true;
   const t = e && e.target;
@@ -535,39 +549,41 @@ function inputBlocked(e) {
 window.addEventListener('keydown', (e) => {
   if (inputBlocked(e)) return;
   if (e.key === 'Enter') {
-    if (nearFilm) { e.preventDefault(); if (scene) scene.setHold(0); openFilm(nearFilm); }
+    if (nearFilm) { e.preventDefault(); if (scene) scene.setHold2D(0, 0); openFilm(nearFilm); }
     return;
   }
   // Q / E — 시점을 좌우로 돌려 반대편 사진 벽을 본다
   if (e.key === 'q' || e.key === 'Q') { e.preventDefault(); if (scene) scene.nudgeOrbit(-1); return; }
   if (e.key === 'e' || e.key === 'E') { e.preventDefault(); if (scene) scene.nudgeOrbit(1); return; }
-  const dir = MOVE_KEYS[e.key];
-  if (dir) { e.preventDefault(); if (scene) scene.setHold(dir); }
+  const mk = moveKeyOf(e);
+  if (mk) { e.preventDefault(); pressedKeys.add(mk); applyMoveKeys(); }
 });
 window.addEventListener('keyup', (e) => {
-  const dir = MOVE_KEYS[e.key];
-  if (dir && scene) scene.setHold(0);
+  const mk = moveKeyOf(e);
+  if (mk) { pressedKeys.delete(mk); applyMoveKeys(); }
 });
-window.addEventListener('blur', () => { if (scene) scene.setHold(0); });
+window.addEventListener('blur', () => { pressedKeys.clear(); applyMoveKeys(); });
 
-document.querySelectorAll('#dpad [data-dir]').forEach((btn) => {
-  const dir = Number(btn.dataset.dir);
+// 십자 버튼 — 화면 기준 앞뒤·좌우
+const DPAD_VEC = {
+  up: { x: 0, z: 1 }, down: { x: 0, z: -1 },
+  left: { x: -1, z: 0 }, right: { x: 1, z: 0 },
+};
+document.querySelectorAll('#dpad [data-move]').forEach((btn) => {
+  const v = DPAD_VEC[btn.dataset.move] || { x: 0, z: 0 };
   btn.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     try { btn.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
-    if (scene) scene.setHold(dir);
+    if (scene) scene.setHold2D(v.x, v.z);
   });
-  const release = () => { if (scene) scene.setHold(0); };
+  const release = () => { if (scene) scene.setHold2D(0, 0); };
   btn.addEventListener('pointerup', release);
   btn.addEventListener('pointercancel', release);
   btn.addEventListener('lostpointercapture', release);
   btn.addEventListener('contextmenu', (e) => e.preventDefault());
-  // 키보드 접근성: Enter/Space 로 눌렀을 때 한 걸음 이동
+  // 키보드 접근성: Enter/Space 로 눌렀을 때 그 방향으로 한 걸음
   btn.addEventListener('click', (e) => {
-    if (e.detail === 0 && scene) {
-      const flip = scene.getOrbit().current > Math.PI * 0.5 ? -1 : 1;
-      scene.walkToX(scene.getDebug().x + dir * flip * 2.2);
-    }
+    if (e.detail === 0 && scene) scene.stepScreen(v.x, v.z);
   });
 });
 

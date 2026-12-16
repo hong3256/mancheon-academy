@@ -80,9 +80,11 @@ const SLANG_FALLBACK = {
   ],
 };
 
-const AVATAR_Z = 0.18;
+const AVATAR_Z = 0;           // 복도 정중앙(카펫 한가운데) — 캐릭터는 state.z 로 좌우로도 걷는다
 const IDLE_YAW = Math.PI / 2; // 복도 안쪽(+X)을 바라보고 서 있는 뒷모습
 const NEAR_DIST = 1.3;
+const NEAR_Z = -0.8;          // 영상 벽(z=-3.2) 쪽으로 이만큼 다가가야 포스터 근접으로 본다
+const POSTER_STAND_Z = -1.55; // 포스터를 누르고 걸어갈 때 서는 자리
 const POSTER_Y = 1.8;
 const SPEED = 2.75;
 
@@ -451,44 +453,36 @@ export function createAcademyScene(container, opts = {}) {
     scene.add(frames, panels);
   }
 
-  // 복도 끝 창 (x = +20) — 빛이 들어오는 포근한 끝 배경
+  // 복도 끝 벽 (x = ±HALF) — +X 끝은 창문을 없애 깔끔한 벽면으로 두고 대형 LED 전광판 자리로 쓴다
   {
     addBox(0.7, CH, 6.4, -HALF + 0.35, CH / 2, 0, matWainscot);
     addBox(0.7, CH, 6.4, HALF - 0.35, CH / 2, 0, matWallUpper);
-    const endG = new THREE.Group();
-    endG.position.set(HALF - 0.72, 2.05, 0);
-    const fr = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.2, 2.7), matWhiteFrame); endG.add(fr);
-    const gl = new THREE.Mesh(new THREE.PlaneGeometry(2.35, 1.86), matGlass);
-    gl.rotation.y = -Math.PI / 2; gl.position.x = -0.07; endG.add(gl);
-    const bv = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.86, 0.06), matWhiteFrame); bv.position.x = -0.085; endG.add(bv);
-    const bh = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.06, 2.35), matWhiteFrame); bh.position.set(-0.085, 0.1, 0); endG.add(bh);
-    scene.add(endG);
-    // 낮은 수납장
-    const cab = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.72, 2.6), new THREE.MeshStandardMaterial({ color: 0xe9dfc9, roughness: 0.7 }));
-    cab.position.set(HALF - 1.2, 0.36, 0); cab.castShadow = true; cab.receiveShadow = true; scene.add(cab);
   }
 
-  /* ────────────────────────── 복도 끝 LED 전광판 (요즘 신조어 마퀴) ──────────────────────────
-     복도 끝(+X) 창문 바로 위에 검은 알루미늄 베젤의 LED 전광판을 달고,
-     요즘 신조어와 뜻을 오른쪽 → 왼쪽으로 연속으로 흘려보냅니다.
+  /* ────────────────────────── 복도 끝 대형 LED 전광판 (요즘 신조어 보드) ──────────────────────────
+     복도 끝(+X) 벽면 가운데 눈높이에 큰 검은 알루미늄 베젤의 LED 전광판을 달고,
+     베젤 위에는 '신조어 LED' 간판을 붙였습니다.
+     요즘 신조어를 큰 글씨로, 그 뜻을 아래 줄에 두고 오른쪽 → 왼쪽으로 흘려보냅니다.
      목록은 slang.json 에서 읽어 오며(매일 갱신 가능), 실패 시에만 SLANG_FALLBACK 사용. */
-  const LED_W = 3.52, LED_H = 0.528;               // 화면 크기(m) — 캔버스 1280×192와 같은 6.67:1 비율
-  const LED_CW = 1280, LED_CH = 192;
-  const LED_CELL = 4;                              // LED 도트 하나 = 4×4 px
+  const LED_W = 4.8, LED_H = 1.35;                 // 화면 크기(m) — 캔버스 1536×432와 같은 3.556:1 비율
+  const LED_CW = 1536, LED_CH = 432;               // 해상도(px) — 복도 반대편 끝에서도 또렷하게 읽히도록 고밀도
+  const LED_CELL = 4;                              // LED 도트 하나 = 4×4 px (= 384×108 도트 매트릭스)
   const LED_COLS = LED_CW / LED_CELL, LED_ROWS = LED_CH / LED_CELL;
-  const LED_SPEED = 92;                            // 논리 도트 픽셀/초 (≈ 초당 3~4글자)
-  const LED_GAP = 46;                              // 항목 사이 간격(구분 ◆ 포함)
+  const LED_SPEED = 88;                            // 논리 도트 픽셀/초 (≈ 초당 1.1m 흐름)
+  const LED_GAP = 64;                              // 항목 사이 간격(구분 막대 포함)
+  const LED_WORD_Y = 27, LED_MEAN_Y1 = 60, LED_MEAN_Y2 = 88;   // 단어 줄·뜻 두 줄의 세로 중심(도트)
+  const LED_MEAN_MAX = 350;                        // 뜻 한 줄의 최대 폭(도트) — 두 줄로 접어 화면 안에 담는다
   const LED_THEMES = [
     { word: '#ff9a3c', meaning: '#ffd18a' },       // 주황
     { word: '#b6ff4d', meaning: '#dcffa8' },       // 연두
     { word: '#ffe14d', meaning: '#fff1a6' },       // 노랑
   ];
-  const LED_FONT_WORD = '800 32px "Pretendard","Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo",sans-serif';
+  const LED_FONT_WORD = '800 46px "Pretendard","Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo",sans-serif';
   const LED_FONT_MEAN = '700 24px "Pretendard","Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo",sans-serif';
 
   const ledCanvas = makeCanvas(LED_CW, LED_CH);
   const ledCtx = ledCanvas.getContext('2d');
-  const ledSmall = makeCanvas(LED_COLS, LED_ROWS);   // 도트 해상도(320×48)에 글자를 그린 뒤 4배 확대
+  const ledSmall = makeCanvas(LED_COLS, LED_ROWS);   // 도트 해상도(384×108)에 글자를 그린 뒤 4배 확대
   const ledSmallCtx = ledSmall.getContext('2d');
   const ledMask = makeCanvas(LED_CW, LED_CH);        // 도트 사이 검은 간격 마스크
   {
@@ -519,25 +513,56 @@ export function createAcademyScene(container, opts = {}) {
   const matLedScreen = new THREE.MeshBasicMaterial({ map: ledTex, toneMapped: false });
   const matLedRim = new THREE.MeshStandardMaterial({ color: 0x3d434c, roughness: 0.3, metalness: 0.85 });
   const ledGroup = new THREE.Group();
-  ledGroup.position.set(HALF - 0.78, 3.12, 0);       // 창문 상단 바로 위, 벽면 앞
-  const ledBezel = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.64, 3.72), matLedBezel);
+  ledGroup.position.set(HALF - 0.72, 2.18, 0);       // 복도 끝 벽면 앞, 눈높이 가운데
+  const ledBezel = new THREE.Mesh(new THREE.BoxGeometry(0.16, LED_H + 0.2, LED_W + 0.2), matLedBezel);
   ledBezel.castShadow = false;
   ledGroup.add(ledBezel);
   // 화면 둘레의 얇은 메탈 리프레임
   for (const sy of [-1, 1]) {
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.03, 3.58), matLedRim);
-    bar.position.set(-0.072, sy * (LED_H / 2 + 0.015), 0);
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.03, LED_W + 0.06), matLedRim);
+    bar.position.set(-0.086, sy * (LED_H / 2 + 0.015), 0);
     ledGroup.add(bar);
   }
   for (const sz of [-1, 1]) {
     const bar = new THREE.Mesh(new THREE.BoxGeometry(0.012, LED_H + 0.06, 0.03), matLedRim);
-    bar.position.set(-0.072, 0, sz * (LED_W / 2 + 0.015));
+    bar.position.set(-0.086, 0, sz * (LED_W / 2 + 0.015));
     ledGroup.add(bar);
   }
   const ledScreen = new THREE.Mesh(new THREE.PlaneGeometry(LED_W, LED_H), matLedScreen);
   ledScreen.rotation.y = -Math.PI / 2;               // 복도(-X) 쪽을 바라보게
-  ledScreen.position.x = -0.076;
+  ledScreen.position.x = -0.081;
   ledGroup.add(ledScreen);
+
+  /* 베젤 위 '신조어 LED' 간판 — 멀리서도 읽히도록 크고 선명하게 */
+  const ledSignCanvas = makeCanvas(1024, 150);
+  {
+    const g = ledSignCanvas.getContext('2d');
+    const grd = g.createLinearGradient(0, 0, 0, 150);
+    grd.addColorStop(0, '#1b222b'); grd.addColorStop(0.55, '#11161d'); grd.addColorStop(1, '#080b0f');
+    g.fillStyle = grd; g.fillRect(0, 0, 1024, 150);
+    g.strokeStyle = 'rgba(217,181,108,.6)'; g.lineWidth = 4; g.strokeRect(7, 7, 1010, 136);
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = '#d9b56c';
+    g.font = '700 28px "Malgun Gothic","Apple SD Gothic Neo",sans-serif';
+    g.fillText('◆', 92, 80); g.fillText('◆', 932, 80);
+    g.font = '800 84px "Pretendard","Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo",sans-serif';
+    g.shadowColor = 'rgba(255,198,96,.9)'; g.shadowBlur = 24;
+    g.fillStyle = '#fff7e6';
+    g.fillText('신조어 LED', 512, 80);
+    g.shadowBlur = 0;
+  }
+  const ledSignTex = canvasTex(ledSignCanvas, { aniso });
+  const matLedSign = new THREE.MeshStandardMaterial({
+    map: ledSignTex, emissive: 0xffffff, emissiveMap: ledSignTex, emissiveIntensity: 0.55,
+    roughness: 0.42, metalness: 0.28,
+  });
+  const ledSign = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.40, 3.0), matLedBezel);
+  ledSign.position.set(-0.075, LED_H / 2 + 0.10 + 0.20, 0);
+  ledGroup.add(ledSign);
+  const ledSignFace = new THREE.Mesh(new THREE.PlaneGeometry(2.9, 0.425), matLedSign);
+  ledSignFace.rotation.y = -Math.PI / 2;
+  ledSignFace.position.set(-0.1165, LED_H / 2 + 0.10 + 0.20, 0);
+  ledGroup.add(ledSignFace);
   scene.add(ledGroup);
 
   const ledState = {
@@ -552,6 +577,26 @@ export function createAcademyScene(container, opts = {}) {
     const g = ledSmallCtx;
     const items = [];
     let x = 0;
+    // 뜻을 최대 두 줄로 접어 단어와 함께 한 화면에 들어오게 한다
+    function wrapMeaning(text) {
+      if (!text) return [];
+      g.font = LED_FONT_MEAN;
+      const words = String(text).split(/\s+/).filter(Boolean);
+      const lines = [];
+      let cur = '';
+      for (const w of words) {
+        const cand = cur ? cur + ' ' + w : w;
+        if (!cur || g.measureText(cand).width <= LED_MEAN_MAX) cur = cand;
+        else { lines.push(cur); cur = w; }
+      }
+      if (cur) lines.push(cur);
+      if (lines.length > 2) {                       // 두 줄을 넘으면 뒷부분을 말줄임
+        let rest = lines.slice(1).join(' ');
+        while (rest.length > 1 && g.measureText(rest + '…').width > LED_MEAN_MAX) rest = rest.slice(0, -1);
+        return [lines[0], rest + '…'];
+      }
+      return lines;
+    }
     ledState.items.forEach((it, i) => {
       const word = String(it.word || '').trim();
       const meaning = String(it.meaning || '').trim();
@@ -559,10 +604,12 @@ export function createAcademyScene(container, opts = {}) {
       const theme = LED_THEMES[i % LED_THEMES.length];
       g.font = LED_FONT_WORD;
       const wWord = Math.ceil(g.measureText(word).width);
+      const mLines = wrapMeaning(meaning);
       g.font = LED_FONT_MEAN;
-      const wMean = meaning ? Math.ceil(g.measureText(meaning).width) : 0;
-      items.push({ word, meaning, theme, x, wWord, wMean, wTotal: wWord + wMean });
-      x += wWord + wMean + LED_GAP;
+      const wMean = mLines.reduce((m, ln) => Math.max(m, Math.ceil(g.measureText(ln).width)), 0);
+      const wTotal = Math.max(wWord, wMean);         // 단어·뜻을 한 덩어리로 흘려보낸다
+      items.push({ word, meaning, mLines, theme, x, wWord, wMean, wTotal });
+      x += wTotal + LED_GAP;
     });
     ledState.layout = items;
     ledState.totalW = Math.max(1, x);
@@ -581,23 +628,33 @@ export function createAcademyScene(container, opts = {}) {
     for (const it of items) {
       let sx = ((it.x - off) % L + L) % L;
       for (const xx of [sx, sx - L]) {
-        if (xx > W + 4 || xx + it.wTotal + LED_GAP < -4) continue;
+        if (xx > W + 8 || xx + it.wTotal + LED_GAP < -8) continue;
+        // 단어 — 큰 글씨 + 은은한 발광
         g.textAlign = 'left';
         g.font = LED_FONT_WORD;
         g.fillStyle = it.theme.word;
-        g.fillText(it.word, xx, 25);
-        if (it.meaning) {
+        g.shadowColor = it.theme.word;
+        g.shadowBlur = 5;
+        g.fillText(it.word, xx, LED_WORD_Y);
+        // 뜻 — 단어 아래 두 줄까지
+        if (it.mLines && it.mLines.length) {
           g.font = LED_FONT_MEAN;
           g.fillStyle = it.theme.meaning;
-          g.fillText(it.meaning, xx + it.wWord + 8, 26);
+          g.shadowBlur = 3;
+          g.fillText(it.mLines[0], xx, LED_MEAN_Y1);
+          if (it.mLines[1]) g.fillText(it.mLines[1], xx, LED_MEAN_Y2);
         }
-        g.textAlign = 'center';
-        g.font = '700 16px "Noto Sans KR","Malgun Gothic",sans-serif';
-        g.fillStyle = '#ffb347';
-        g.fillText('◆', xx + it.wTotal + LED_GAP / 2, 25);
+        g.shadowBlur = 0;
+        // 항목 구분 — 세로 막대와 작은 점
+        const bx = Math.round(xx + it.wTotal + LED_GAP / 2) - 1;
+        g.fillStyle = 'rgba(255,179,71,.8)';
+        g.fillRect(bx, 22, 3, 70);
+        g.fillStyle = 'rgba(255,179,71,.45)';
+        g.fillRect(bx, 14, 3, 4);
+        g.fillRect(bx, 96, 3, 4);
       }
     }
-    // 논리 해상도 → 1280×192로 4배 확대(도트 느낌 유지 위해 보간 끔) + 도트 간격 마스크
+    // 논리 해상도 → 1536×432로 4배 확대(도트 느낌 유지 위해 보간 끔) + 도트 간격 마스크
     ledCtx.imageSmoothingEnabled = false;
     ledCtx.globalCompositeOperation = 'source-over';
     ledCtx.clearRect(0, 0, LED_CW, LED_CH);
@@ -771,7 +828,7 @@ export function createAcademyScene(container, opts = {}) {
     const mat = new THREE.MeshStandardMaterial({ map, roughness: 0.96, envMapIntensity: 0.05 });
     const runner = new THREE.Mesh(new THREE.PlaneGeometry(20.5, 1.25), mat);
     runner.rotation.x = -Math.PI / 2;
-    runner.position.set(-0.8, 0.006, 0.55);
+    runner.position.set(-0.8, 0.006, 0);
     runner.receiveShadow = true;
     scene.add(runner);
   }
@@ -1496,10 +1553,10 @@ export function createAcademyScene(container, opts = {}) {
     return null;
   }
 
-  // 복도 끝 LED 전광판을 눌렀는지
+  // 복도 끝 LED 전광판(베젤·화면·간판)을 눌렀는지 — 커진 전광판 전체가 클릭 영역
   function pickLed() {
     raycaster.setFromCamera(ndc, camera);
-    return raycaster.intersectObjects([ledBezel, ledScreen], false).length > 0;
+    return raycaster.intersectObjects([ledBezel, ledScreen, ledSign, ledSignFace], false).length > 0;
   }
 
   syncPhotos([]);   // 기본 사계절 갤러리 4점
@@ -1665,19 +1722,32 @@ export function createAcademyScene(container, opts = {}) {
       drawBadge(profile.name, profile.job || '행정직');
     }
     if (avatarParts) for (const v of CHAR_VIEWS) loadWalkFrames(avatarParts.gkey, v);   // 걷기 프레임 미리 받아 두기
-    if (avatarRoot) avatarRoot.position.set(state.x, 0, AVATAR_Z);
+    if (avatarRoot) avatarRoot.position.set(state.x, 0, state.z);
   }
 
   /* ────────────────────────── 상태 & 입력 ────────────────────────── */
   const START_X = -11.8;
   const X_MIN = -13.4, X_MAX = 13.4;
+  const Z_MIN = -1.95, Z_MAX = 1.95;      // 벽·벤치·액자를 뚫지 않는 좌우 걷기 범위
   const state = {
-    x: START_X, targetX: null, pendingFilm: null, vx: 0, hold: 0,
-    phase: 0, walkAmt: 0, camX: START_X, nearFilm: null, hoverFilm: null, hoverArt: null,
+    x: START_X, z: 0, targetX: null, targetZ: null, pendingFilm: null,
+    vx: 0, vz: 0, moveX: 0, moveZ: 0,
+    phase: 0, walkAmt: 0, camX: START_X, camZ: 0, nearFilm: null, hoverFilm: null, hoverArt: null,
     hoverLed: false,
     suppress: new Set(), dwell: 0, dwellFilm: null, yaw: IDLE_YAW, posterLook: 0,
     camOrbit: 0, camOrbitTarget: 0, camFocus: START_X, portrait: false,
   };
+
+  /* 화면 기준 이동 축 — 시점 각도 하나로 계산한다 (카메라 리그가 옆으로 틀어져 있어도
+     화면 안쪽으로 똑바로 걸을 수 있도록, 카메라 실제 위치가 아닌 시점 방향을 쓴다)
+       θ=0   (영상 벽을 봄)  : 앞 = -Z, 오른쪽 = +X
+       θ=π/2 (복도 정면·LED) : 앞 = +X, 오른쪽 = +Z
+       θ=π   (사진 벽을 봄)  : 앞 = +Z, 오른쪽 = -X */
+  function screenAxes() {
+    const th = state.camOrbit;
+    const fX = Math.sin(th), fZ = -Math.cos(th);   // 화면 안쪽(앞)
+    return { fX, fZ, rX: -fZ, rZ: fX };            // 오른쪽 = 앞을 -90° 돌린 방향
+  }
 
   /* 시점 회전 — 0(영상 벽 쪽) ~ π(반대편 사진 액자 벽 쪽) */
   function setOrbitTarget(v) {
@@ -1709,19 +1779,36 @@ export function createAcademyScene(container, opts = {}) {
     lookCorridor();
     opts.onOpenFilm?.(id);
   }
-  function setHold(dir) {
-    dir = Math.sign(dir || 0);
-    if (dir !== 0) { state.targetX = null; state.pendingFilm = null; }
-    state.hold = dir;
+  function setHold(dir) { setHold2D(dir, 0); }   // 예전 1차원 입력 호환
+
+  // 화면 기준 2축 입력 (sx: 오른쪽 +, sy: 앞 +) — 방향키·WASD·십자 버튼
+  function setHold2D(sx, sy) {
+    sx = clamp(Number(sx) || 0, -1, 1); sy = clamp(Number(sy) || 0, -1, 1);
+    const len = Math.hypot(sx, sy);
+    if (len > 1) { sx /= len; sy /= len; }      // 대각선이 더 빠르지 않도록 정규화
+    if (sx || sy) { state.targetX = null; state.targetZ = null; state.pendingFilm = null; }
+    state.moveX = sx; state.moveZ = sy;
   }
+  function stopMove() { state.moveX = 0; state.moveZ = 0; state.targetX = null; state.targetZ = null; }
   function suppressNear(id) {
     if (id) state.suppress.add(id);
     state.dwell = 0; state.dwellFilm = null;
   }
-  function walkToX(x) {
+  // 바닥/지점 클릭 이동 — 복도 안 어디든 걸어간다
+  function walkToPoint(x, z) {
     state.targetX = clamp(x, X_MIN, X_MAX);
+    state.targetZ = clamp(z === undefined || z === null ? state.z : z, Z_MIN, Z_MAX);
     state.pendingFilm = null;
-    state.hold = 0;
+    state.moveX = 0; state.moveZ = 0;
+  }
+  function walkToX(x) { walkToPoint(x, state.z); }
+  // 십자 버튼을 키보드(Enter/Space)로 눌렀을 때 한 걸음
+  function stepScreen(sx, sy, dist = 1.6) {
+    const a = screenAxes();
+    walkToPoint(
+      state.x + (a.fX * sy + a.rX * sx) * dist,
+      state.z + (a.fZ * sy + a.rZ * sx) * dist,
+    );
   }
 
   /* 포인터 레이캐스트 */
@@ -1773,16 +1860,14 @@ export function createAcademyScene(container, opts = {}) {
     setNdc(ev);
     // 복도 끝 LED 전광판 — 클릭하면 요즘 신조어 목록 창을 연다
     if (pickLed()) {
-      state.targetX = null;
-      state.hold = 0;
+      stopMove();
       opts.onOpenLed?.();
       return;
     }
     // 반대편 사진 갤러리 — 클릭하면 그 자리에서 큰 사진 감상
     const artId = pickArt();
     if (artId) {
-      state.targetX = null;
-      state.hold = 0;
+      stopMove();
       lookGallery();
       opts.onOpenArt?.(artId);
       return;
@@ -1791,21 +1876,22 @@ export function createAcademyScene(container, opts = {}) {
     if (filmId) {
       const p = posterById.get(filmId);
       if (!p) return;
-      if (Math.abs(state.x - p.stationX) <= NEAR_DIST + 0.25) {
+      if (Math.abs(state.x - p.stationX) <= NEAR_DIST + 0.25 && state.z <= NEAR_Z + 0.45) {
         openFilm(filmId);
       } else {
         state.targetX = p.stationX;
+        state.targetZ = POSTER_STAND_Z;         // 포스터 앞까지 걸어가 서기
         state.pendingFilm = filmId;
-        state.hold = 0;
+        state.moveX = 0; state.moveZ = 0;
         opts.onWalkToFilm?.(filmId);
       }
       return;
     }
-    // 바닥 클릭 → 그 위치로 걷기
+    // 바닥 클릭 → 그 위치로 걷기 (앞뒤·좌우 모두)
     raycaster.setFromCamera(ndc, camera);
     if (raycaster.ray.intersectPlane(floorPlane, hitPoint)) {
       if (Math.abs(hitPoint.z) <= WZ && hitPoint.x >= -HALF && hitPoint.x <= HALF) {
-        walkToX(hitPoint.x);
+        walkToPoint(hitPoint.x, hitPoint.z);
       }
     }
   });
@@ -1842,46 +1928,54 @@ export function createAcademyScene(container, opts = {}) {
     elapsed += dt;
     updateLed(dt);
 
-    /* 이동 (반대편 사진 벽을 볼 때는 화면 좌우 방향에 맞춰 이동 부호 반전) */
-    let dir = 0;
-    if (state.hold) {
-      const screenFlip = state.camOrbit > Math.PI * 0.5 ? -1 : 1;
-      dir = state.hold * screenFlip;
-    } else if (state.targetX !== null) {
-      const d = state.targetX - state.x;
-      dir = Math.sign(d) * Math.min(1, 0.3 + Math.abs(d) * 0.9);
-    }
-    const wantVx = dir * SPEED;
-    state.vx = damp(state.vx, wantVx, dir ? 9 : 11, dt);
-    if (Math.abs(state.vx) < 0.01) state.vx = 0;
-    const nx = clamp(state.x + state.vx * dt, X_MIN, X_MAX);
-    if (state.targetX !== null && !state.hold) {
-      const d = state.targetX - state.x;
-      const remaining = state.targetX - nx;
-      if (d * remaining <= 0) {
-        // 목표 지점 도착
-        state.x = state.targetX; state.vx = 0; state.targetX = null;
+    /* 이동 — 화면 기준 2차원 보행 (앞뒤·좌우)
+       시점을 돌린 만큼 이동 축도 같이 돌아가므로, 어느 시점에서든 ▲ 는 화면 안쪽으로,
+       ▶ 는 화면 오른쪽으로 걸음을 뗀다. 복도 정면(θ=π/2)에서는 카펫 가운데(z≈0)를 따라 +X 로 똑바로 전진한다. */
+    const axes = screenAxes();
+    const pressing = !!(state.moveX || state.moveZ);
+    const goingTo = state.targetX !== null || state.targetZ !== null;
+    let wantVx = 0, wantVz = 0;
+    if (pressing) {
+      wantVx = (axes.fX * state.moveZ + axes.rX * state.moveX) * SPEED;
+      wantVz = (axes.fZ * state.moveZ + axes.rZ * state.moveX) * SPEED;
+    } else if (goingTo) {
+      const tx = state.targetX === null ? state.x : state.targetX;
+      const tz = state.targetZ === null ? state.z : state.targetZ;
+      const ddx = tx - state.x, ddz = tz - state.z;
+      const dist = Math.hypot(ddx, ddz);
+      const stepNow = Math.hypot(state.vx, state.vz) * dt;
+      if (dist <= Math.max(0.06, stepNow * 1.15)) {
+        // 목표 지점 도착 (이번 프레임에 지나칠 거리면 그 자리에서 멈춘다)
+        state.x = tx; state.z = tz; state.vx = 0; state.vz = 0;
+        state.targetX = null; state.targetZ = null;
         const f = state.pendingFilm; state.pendingFilm = null;
         if (f) openFilm(f);
       } else {
-        state.x = nx;
+        const sp = SPEED * Math.min(1, 0.35 + dist * 0.55);
+        wantVx = (ddx / dist) * sp;
+        wantVz = (ddz / dist) * sp;
       }
-    } else {
-      state.x = nx;
     }
+    const accel = (pressing || goingTo) ? 9 : 11;
+    state.vx = damp(state.vx, wantVx, accel, dt);
+    state.vz = damp(state.vz, wantVz, accel, dt);
+    if (Math.abs(state.vx) < 0.01) state.vx = 0;
+    if (Math.abs(state.vz) < 0.01) state.vz = 0;
+    state.x = clamp(state.x + state.vx * dt, X_MIN, X_MAX);
+    state.z = clamp(state.z + state.vz * dt, Z_MIN, Z_MAX);
 
-    const speedNorm = Math.abs(state.vx) / SPEED;
+    const speedNorm = Math.min(1, Math.hypot(state.vx, state.vz) / SPEED);
     state.walkAmt = damp(state.walkAmt, speedNorm > 0.06 ? 1 : 0, 10, dt);
     if (speedNorm > 0.03) state.phase += dt * 9.4 * (0.55 + speedNorm * 0.55);
     else state.phase += dt * 0.0;
 
-    /* 가까운 포스터 감지 + 자동 열림 */
+    /* 가까운 포스터 감지 + 자동 열림 — 영상 벽(z=-3.2) 쪽으로 다가갔을 때만 */
     let near = null, nearDist = 1e9;
     for (const id of posterOrder) {
       const p = posterById.get(id);
       if (!p) continue;
       const d = Math.abs(state.x - p.stationX);
-      if (d <= NEAR_DIST && d < nearDist) { near = id; nearDist = d; }
+      if (d <= NEAR_DIST && state.z <= NEAR_Z && d < nearDist) { near = id; nearDist = d; }
     }
     if (near !== state.nearFilm) {
       state.nearFilm = near;
@@ -1903,45 +1997,47 @@ export function createAcademyScene(container, opts = {}) {
 
     /* 카메라 — 시점 궤도(θ)에 맞춰 캐릭터 둘레를 부드럽게 돈다 */
     state.camX = damp(state.camX, state.x, 3.2, dt);
+    state.camZ = damp(state.camZ, state.z, 3.0, dt);
     state.camOrbit = damp(state.camOrbit, state.camOrbitTarget, 3.4, dt);
     const mix = (1 - Math.cos(state.camOrbit)) / 2;   // 0 → 1 (θ: 0 → π)
     // 사진 액자 벽으로 시점이 돌아가도 캐릭터는 화면 왼쪽에 남겨 두고, 액자가 복도 폭에 고르게 걸려 있어
     // 어느 위치에서든 가까운 액자가 함께 보인다.
     state.camFocus = damp(state.camFocus, state.camX, 2.4, dt);
-    // 캐릭터 둘레를 도는 궤도(각도·반지름)로 위치를 잡고, 시선은 벽 쪽으로 함께 돌린다
+    // 캐릭터 둘레를 도는 궤도(각도·반지름)로 위치를 잡고, 시선은 벽 쪽으로 함께 돌린다.
+    // 좌우(z) 걷기를 따라가되, 카메라가 벽을 뚫지 않도록 궤도 중심은 복도 중앙(CZ)에 둔다.
     const gal = state.portrait ? GAL_RIG_NARROW : GAL_RIG_WIDE;
     const phi = lerp(CAM_PHI, state.portrait ? GAL_NARROW_PHI : GAL_WIDE_PHI, mix);
     const rad = lerp(CAM_RAD, state.portrait ? GAL_NARROW_RAD : GAL_WIDE_RAD, mix);
     camPos.set(
       state.camFocus + Math.sin(phi) * rad,
       lerp(CAM_RIG.y, gal.y, mix) + Math.sin(state.phase) * 0.012 * state.walkAmt,
-      clamp(AVATAR_Z + Math.cos(phi) * rad, CAM_Z_LIMIT[0], CAM_Z_LIMIT[1]),
+      clamp(CZ + Math.cos(phi) * rad, CAM_Z_LIMIT[0], CAM_Z_LIMIT[1]),
     );
     camLook.set(
       state.camFocus + lerp(CAM_RIG.lx, gal.lx, mix),
       lerp(CAM_RIG.ly, gal.ly, mix),
-      AVATAR_Z + lerp(CAM_RIG.lz, gal.lz, mix),
+      clamp(CZ + lerp(CAM_RIG.lz, gal.lz, mix) + state.camZ * 0.5, CAM_Z_LIMIT[0], CAM_Z_LIMIT[1]),
     );
     camera.position.copy(camPos);
     camera.lookAt(camLook);
 
     /* 아바타 */
     if (avatarParts) {
-      avatarRoot.position.set(state.x, 0, AVATAR_Z);
+      avatarRoot.position.set(state.x, 0, state.z);
       const p = avatarParts;
-      const moving = Math.abs(state.vx) > 0.35;
+      const walking = Math.hypot(state.vx, state.vz) > 0.35;
       const nearPoster = state.nearFilm ? posterById.get(state.nearFilm) : null;
       let yawTarget;
       const lookMix = clamp(state.camOrbit / Math.PI, 0, 1);
-      if (moving) {
-        // 실제 이동 방향(atan2(dx, dz), 복도 ±X)으로 부드럽게 회전:
-        // +X로 걸으면 복도 안쪽을 향해 뒷모습, -X로 걸어오면 앞모습이 보임
-        yawTarget = Math.atan2(state.vx, 0);
+      if (walking) {
+        // 실제 2차원 이동 벡터(atan2(dx, dz))를 향해 부드럽게 회전:
+        // 앞·뒤·옆모습이 걸음 방향에 맞춰 자연스럽게 바뀐다
+        yawTarget = Math.atan2(state.vx, state.vz);
       } else if (nearPoster && lookMix < 0.5) {
         // 액자 앞(관람 위치)에서는 미술관 벽(-Z)의 액자 쪽으로 몸을 틀어 감상하되,
         // 살짝 카메라 쪽으로 열어 옆모습이 자연스럽게 보이도록
-        const toPoster = Math.atan2(nearPoster.x - state.x, (WALL_FRONT + 0.06) - AVATAR_Z);
-        const toCam = Math.atan2(camPos.x - state.x, camPos.z - AVATAR_Z);
+        const toPoster = Math.atan2(nearPoster.x - state.x, (WALL_FRONT + 0.06) - state.z);
+        const toCam = Math.atan2(camPos.x - state.x, camPos.z - state.z);
         yawTarget = angLerp(toPoster, toCam, 0.50);
       } else {
         // 서 있을 때는 복도 안쪽(+X)을 바라보는 자연스러운 뒷모습,
@@ -1949,17 +2045,17 @@ export function createAcademyScene(container, opts = {}) {
         yawTarget = IDLE_YAW * (1 - lookMix);
       }
       state.yaw = angLerp(state.yaw, yawTarget, 1 - Math.exp(-dt * 4.6));
-      state.posterLook = damp(state.posterLook, (!moving && nearPoster) ? 1 : 0, 5, dt);
+      state.posterLook = damp(state.posterLook, (!walking && nearPoster) ? 1 : 0, 5, dt);
 
       // 빌보드: 캐릭터 평면은 항상 카메라를 수평으로 바라보고(얇아짐 방지),
       // 카메라가 바라보는 상대 각도(rel)로 4방향 텍스처를 고른다.
-      const camAngle = Math.atan2(camPos.x - state.x, camPos.z - AVATAR_Z);
+      const camAngle = Math.atan2(camPos.x - state.x, camPos.z - state.z);
       p.billboard.rotation.y = camAngle;
       const view = pickCharView(camAngle - state.yaw);
 
       // 걷기 프레임: 상하 바운스와 같은 위상으로
       //   딛는 순간(phase 0·π) = 차렷, 떼는 순간(±π/2) = _w1 / _w2
-      const spd = Math.abs(state.vx);
+      const spd = Math.hypot(state.vx, state.vz);
       let step = 0;
       if (spd > 0.22 && state.walkAmt > 0.25) {
         const ph = ((state.phase % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
@@ -1973,7 +2069,8 @@ export function createAcademyScene(container, opts = {}) {
       const sinp = Math.sin(state.phase);
       const lift = Math.abs(sinp);
       p.bob.position.y = lift * 0.055 * w + Math.sin(elapsed * 1.8) * 0.006;
-      p.sway.rotation.z = sinp * 0.042 * w - (state.vx / SPEED) * 0.045;
+      p.sway.rotation.z = sinp * 0.042 * w - (state.vx / SPEED) * 0.045;      // 좌우로 걸을 땐 몸을 살짝 숙임
+      p.bob.rotation.z = (state.vz / SPEED) * 0.02;
       // 바닥 그림자: 발을 딛을 때 퍼지고, 떼는 순간 작아진다
       if (p.blob) {
         const pulse = 1 + 0.10 * w * lift;
@@ -2060,8 +2157,12 @@ export function createAcademyScene(container, opts = {}) {
     syncPosters,
     setWatched,
     setHold,
+    setHold2D,
     suppressNear,
     walkToX,
+    walkToPoint,
+    stepScreen,
+    screenAxes,
     /* 복도 끝 LED 전광판 (slang.json 연동) */
     refreshSlang: fetchSlang,
     getSlang() {
@@ -2074,13 +2175,22 @@ export function createAcademyScene(container, opts = {}) {
       };
     },
     getLedScreen() {
-      const v = new THREE.Vector3(ledGroup.position.x - 0.076, ledGroup.position.y, 0).project(camera);
+      const v = new THREE.Vector3(ledGroup.position.x - 0.081, ledGroup.position.y, 0).project(camera);
       const r = dom.getBoundingClientRect();
       const x = Math.round(r.left + (v.x * 0.5 + 0.5) * r.width);
       const y = Math.round(r.top + (-v.y * 0.5 + 0.5) * r.height);
       return { x, y, visible: v.z < 1 && Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1, ndcX: Math.round(v.x * 1000) / 1000, ndcY: Math.round(v.y * 1000) / 1000 };
     },
     getLedTexture() { return ledCanvas.toDataURL('image/png'); },
+    // 진단용: 전광판 화면 네 모서리의 화면 좌표(좌상·우상·좌하·우하)
+    getLedRect() {
+      const w = LED_W / 2, h = LED_H / 2, gx = ledGroup.position.x - 0.081, gy = ledGroup.position.y;
+      const r = dom.getBoundingClientRect();
+      return [[w, h], [-w, h], [-w, -h], [w, -h]].map(([dz, dy]) => {
+        const v = new THREE.Vector3(gx, gy + dy, dz).project(camera);
+        return [Math.round(r.left + (v.x * 0.5 + 0.5) * r.width), Math.round(r.top + (-v.y * 0.5 + 0.5) * r.height)];
+      });
+    },
     /* 시점(카메라 궤도) 제어 — 0 = 영상 벽 쪽, π = 반대편 사진 액자 벽 쪽 */
     nudgeOrbit,
     toggleGallery,
@@ -2115,7 +2225,9 @@ export function createAcademyScene(container, opts = {}) {
     getCamera() { return { pos: camera.position.toArray().map(v => Math.round(v * 100) / 100), rot: [camera.rotation.x, camera.rotation.y, camera.rotation.z].map(v => Math.round(v * 1000) / 1000), fov: camera.fov, aspect: Math.round(camera.aspect * 100) / 100 }; },
     getDebug() {
       return {
-        x: state.x, vx: state.vx, camX: state.camX, nearFilm: state.nearFilm,
+        x: Math.round(state.x * 1000) / 1000, z: Math.round(state.z * 1000) / 1000,
+        vx: Math.round(state.vx * 100) / 100, vz: Math.round(state.vz * 100) / 100, camX: state.camX,
+        moveX: state.moveX, moveZ: state.moveZ, nearFilm: state.nearFilm,
         camOrbit: Math.round(state.camOrbit * 1000) / 1000, camOrbitTarget: Math.round(state.camOrbitTarget * 1000) / 1000,
         hoverArt: state.hoverArt, hoverLed: state.hoverLed,
         led: { source: ledState.source, updatedAt: ledState.updatedAt, count: ledState.items.length,
@@ -2136,20 +2248,29 @@ export function createAcademyScene(container, opts = {}) {
         walkTextures: Object.fromEntries(CHAR_VIEWS.map(v => [v, !!walkFrameTex(avatarGender === '남' ? 'boy' : 'girl', v, 1)])),
       };
     },
-    teleport(x) { state.x = clamp(x, X_MIN, X_MAX); state.targetX = null; state.camX = state.x; state.camFocus = state.x; state.vx = 0; state.suppress.clear(); },
-    // 복도 처음(입구)으로: 위치·카메라·시선·걸음 상태를 초기값으로 되돌린다
+    teleport(x, z) {
+      state.x = clamp(x, X_MIN, X_MAX);
+      state.z = z === undefined || z === null ? state.z : clamp(z, Z_MIN, Z_MAX);
+      state.targetX = null; state.targetZ = null;
+      state.camX = state.x; state.camZ = state.z; state.camFocus = state.x;
+      state.vx = 0; state.vz = 0; state.moveX = 0; state.moveZ = 0; state.suppress.clear();
+    },
+    // 복도 처음(입구)으로: 위치·카메라·시선·걸음 상태를 초기값으로 되돌린다 (카펫 한가운데 z=0)
     resetToStart() {
       state.x = START_X;
+      state.z = 0;
       state.targetX = null;
+      state.targetZ = null;
       state.camX = START_X;
+      state.camZ = 0;
       state.camFocus = START_X;
       state.camOrbit = 0;
       state.camOrbitTarget = 0;
       opts.onViewChange?.(false);
-      state.vx = 0;
+      state.vx = 0; state.vz = 0;
+      state.moveX = 0; state.moveZ = 0;
       state.phase = 0;
       state.walkAmt = 0;
-      state.hold = 0;
       state.yaw = IDLE_YAW;
       state.posterLook = 0;
       state.nearFilm = null;
@@ -2158,7 +2279,7 @@ export function createAcademyScene(container, opts = {}) {
       state.dwellFilm = null;
       state.pendingFilm = null;
       state.suppress.clear();
-      if (avatarRoot) avatarRoot.position.set(state.x, 0, AVATAR_Z);
+      if (avatarRoot) avatarRoot.position.set(state.x, 0, state.z);
       if (avatarParts) avatarParts.step = -1;   // 다음 프레임에 차렷 자세로 다시 계산
     },
     dispose() {

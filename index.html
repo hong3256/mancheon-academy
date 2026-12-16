@@ -6,7 +6,7 @@
 <title>만천초 교육시청 & 갤러리</title>
 <meta name="description" content="만천초 교육시청 & 갤러리 — 3D 가상 복도를 걸으며 교육영상을 시청하고 반대편 사진 갤러리도 감상할 수 있는 공간">
 <link rel="icon" href="./logo.png">
-<link rel="stylesheet" href="./style.css?v=20261216i">
+<link rel="stylesheet" href="./style.css?v=20261216j">
 <script type="importmap">
 {
   "imports": {
@@ -49,8 +49,8 @@
     </div>
 
     <p class="hint pill pill-glass" id="hint">
-      <span class="desktop-only">방향키 · WASD 로 걷고, 화면을 좌우로 끌면 시점이 돌아가요. 반대편 벽 사진 액자도 눌러 보세요.</span>
-      <span class="mobile-only">아래 버튼으로 걷고, 화면을 좌우로 밀면 시점이 돌아가요. 🖼️ 버튼으로 사진 벽을 볼 수 있어요.</span>
+      <span class="desktop-only">방향키 · WASD 로 앞뒤·좌우로 걷고, 화면을 좌우로 끌면 시점이 돌아가요. 복도 끝 신조어 LED 전광판과 반대편 사진 액자도 눌러 보세요.</span>
+      <span class="mobile-only">아래 버튼으로 앞뒤·좌우로 걷고, 화면을 좌우로 밀면 시점이 돌아가요. 🖼️ 버튼으로 사진 벽을 볼 수 있어요.</span>
     </p>
 
     <div class="near-tip" id="nearTip" hidden role="status"></div>
@@ -62,10 +62,10 @@
     </div>
 
     <div class="dpad" id="dpad" aria-label="이동 버튼">
-      <button type="button" class="dpad-btn up" data-dir="1" aria-label="앞으로 걷기">▲</button>
-      <button type="button" class="dpad-btn left" data-dir="-1" aria-label="뒤로 걷기">◀</button>
-      <button type="button" class="dpad-btn right" data-dir="1" aria-label="앞으로 걷기">▶</button>
-      <button type="button" class="dpad-btn down" data-dir="-1" aria-label="뒤로 걷기">▼</button>
+      <button type="button" class="dpad-btn up" data-move="up" aria-label="앞으로 걷기">▲</button>
+      <button type="button" class="dpad-btn left" data-move="left" aria-label="왼쪽으로 걷기">◀</button>
+      <button type="button" class="dpad-btn right" data-move="right" aria-label="오른쪽으로 걷기">▶</button>
+      <button type="button" class="dpad-btn down" data-move="down" aria-label="뒤로 걷기">▼</button>
       <span class="dpad-center" aria-hidden="true"></span>
     </div>
 
@@ -250,6 +250,6 @@
 </dialog>
 
 <noscript><div class="noscript">JavaScript를 켜야 3D 영상 교육원을 이용할 수 있습니다.</div></noscript>
-<script type="module" src="./app.js?v=20261216i"></script>
+<script type="module" src="./app.js?v=20261216j"></script>
 </body>
 </html>
