@@ -563,6 +563,30 @@ export function createAcademyScene(container, opts = {}) {
   ledSignFace.rotation.y = -Math.PI / 2;
   ledSignFace.position.set(-0.1165, LED_H / 2 + 0.10 + 0.20, 0);
   ledGroup.add(ledSignFace);
+
+  /* 베젤 아래 '신조어는 업데이트됩니다~' 안내 명판 */
+  const ledSubCanvas = makeCanvas(1024, 96);
+  {
+    const g = ledSubCanvas.getContext('2d');
+    g.fillStyle = '#fbf7ec';
+    g.fillRect(0, 0, 1024, 96);
+    g.strokeStyle = '#d9b56c'; g.lineWidth = 5; g.strokeRect(5, 5, 1014, 86);
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = '#1f2937';
+    g.font = '700 46px "Pretendard","Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo",sans-serif';
+    g.fillText('신조어는 업데이트됩니다~', 512, 50);
+  }
+  const ledSubTex = canvasTex(ledSubCanvas, { aniso });
+  const ledSubBack = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.28, 3.3), matLedBezel);
+  ledSubBack.position.set(-0.07, -(LED_H / 2 + 0.10 + 0.16), 0);
+  ledGroup.add(ledSubBack);
+  const ledSubFace = new THREE.Mesh(
+    new THREE.PlaneGeometry(3.2, 0.26),
+    new THREE.MeshBasicMaterial({ map: ledSubTex, toneMapped: false }),
+  );
+  ledSubFace.rotation.y = -Math.PI / 2;
+  ledSubFace.position.set(-0.102, -(LED_H / 2 + 0.10 + 0.16), 0);
+  ledGroup.add(ledSubFace);
   scene.add(ledGroup);
 
   const ledState = {
