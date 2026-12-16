@@ -88,21 +88,39 @@ const POSTER_STAND_Z = -1.55; // 포스터를 누르고 걸어갈 때 서는 자
 const POSTER_Y = 1.8;
 const SPEED = 2.75;
 
-/* 카메라 리그 — 시점 궤도 θ(0~π)에 따라 캐릭터 둘레를 돌며 구도를 바꿉니다.
-   θ=0 : 기존 구도(창가 쪽에서 영상 포스터 벽을 비스듬히 보는 시점)
-   θ=π : 반대편(+Z) 벽에 걸린 사진 액자를 정면으로 보는 시점
-   dx·dz·lx·lz는 아바타(z=AVATAR_Z) 기준 상대값입니다. */
-const CAM_RIG = { dx: -3.05, dz: 2.50, y: 1.7, lx: 1.5, ly: 1.22, lz: -1.23 };
-const GAL_RIG_WIDE = { dx: -1.80, dz: -2.50, y: 1.60, lx: -1.35, ly: 1.68, lz: 2.76 };
-/* 세로가 긴 휴대폰에서는 시야가 좁아 캐릭터까지 함께 담기도록 액자 벽 바로 앞에서 본다 */
-const GAL_RIG_NARROW = { dx: -0.78, dz: -2.48, y: 1.60, lx: -0.50, ly: 1.70, lz: 2.76 };
-const CAM_PHI = Math.atan2(CAM_RIG.dx, CAM_RIG.dz);
-const CAM_RAD = Math.hypot(CAM_RIG.dx, CAM_RIG.dz);
-const GAL_WIDE_PHI = Math.atan2(GAL_RIG_WIDE.dx, GAL_RIG_WIDE.dz);
-const GAL_WIDE_RAD = Math.hypot(GAL_RIG_WIDE.dx, GAL_RIG_WIDE.dz);
-const GAL_NARROW_PHI = Math.atan2(GAL_RIG_NARROW.dx, GAL_RIG_NARROW.dz);
-const GAL_NARROW_RAD = Math.hypot(GAL_RIG_NARROW.dx, GAL_RIG_NARROW.dz);
-const CAM_Z_LIMIT = [-2.5, 2.72];
+/* ── 360° 시점 궤도 ──
+   시점 각도 θ 는 0 ~ 2π 를 한 바퀴 도는 값이며, 카메라는 캐릭터 둘레를 따라
+   네 방향 구도를 지나며 돌아옵니다.
+     θ = 0     : 창가 쪽에서 영상 포스터 벽(-Z)을 비스듬히 보는 구도
+     θ = π/2   : 복도 정면(+X, 신조어 LED)을 바라보고 걷는 구도
+     θ = π     : 반대편(+Z) 벽에 걸린 사진 액자를 정면으로 보는 구도
+     θ = 3π/2  : 뒤돌아 입구(-X) 쪽을 바라보는 구도 — 온 길을 되돌아 걸어옵니다
+   dx·dz·lx·lz 는 아바타(z=AVATAR_Z) 기준 상대값이고, 카메라 각도는 atan2(dx, dz) 입니다.
+   네 구도 사이는 둥근 곡선(주기 Catmull-Rom)으로 이어 붙여 360° 내내 부드럽게 돕니다. */
+const TAU = Math.PI * 2;
+const VIEW_RIGS = [
+  { dx: -3.05, dz: 2.50, y: 1.70, lx: 1.50, lz: -1.23, ly: 1.22 },      // 0     영상 벽
+  { dx: -3.48, dz: -0.46, y: 1.65, lx: 0.075, lz: 0.765, ly: 1.45,     // π/2   복도 정면(LED)
+    /* 세로가 긴 휴대폰에서는 복도 끝(LED)이 화면 가운데 오도록 시선을 복도 축에 맞춘다 */
+    portrait: { dx: -2.62, dz: -0.18, y: 1.66, lx: 0.85, lz: 0.12, ly: 1.45 } },
+  { dx: -1.80, dz: -2.50, y: 1.60, lx: -1.35, lz: 2.76, ly: 1.68,       // π     사진 벽
+    /* 세로가 긴 휴대폰에서는 시야가 좁아 캐릭터까지 함께 담기도록 액자 벽 바로 앞에서 본다 */
+    portrait: { dx: -0.78, dz: -2.48, y: 1.60, lx: -0.50, lz: 2.76, ly: 1.70 } },
+  { dx: 3.48, dz: 0.46, y: 1.65, lx: -0.075, lz: -0.765, ly: 1.45,     // 3π/2  뒤돌아 입구
+    portrait: { dx: 2.62, dz: 0.18, y: 1.66, lx: -0.85, lz: -0.12, ly: 1.45 } },
+];
+const CAM_Z_LIMIT = [-2.55, 2.55];   // 카메라가 벽(±3.2)을 뚫지 않도록
+const LOOK_Z_LIMIT = [-2.5, 2.72];   // 시선 목표점이 벽 밖으로 나가지 않도록
+/* 궤도가 벽에 닿지 않게 잡아 주는 둥근 사각 울타리 반지름
+   (A: 복도 방향, B: 벽 쪽, N: 모서리 둥글기) */
+const ORBIT_A = 3.9, ORBIT_B = 2.55, ORBIT_N = 8;
+
+function catmullRom(p0, p1, p2, p3, t) {
+  const t2 = t * t, t3 = t2 * t;
+  return 0.5 * ((2 * p1) + (-p0 + p2) * t
+    + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2
+    + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
+}
 
 export function createAcademyScene(container, opts = {}) {
   /* ────────────────────────── renderer / scene ────────────────────────── */
@@ -327,6 +345,9 @@ export function createAcademyScene(container, opts = {}) {
   const ledNightGlow = new THREE.PointLight(0xffc27a, 0, 18, 1.8);
   ledNightGlow.position.set(19.4, 2.25, 0);
   scene.add(ledNightGlow);
+
+  /* 복도 입구(-X) 문가의 따뜻한 불빛 — 야간 모드에서만 켜진다 */
+  let entranceGlow = null;
 
   /* 천장 조명 온/오프(야간 스포트라이트 모드) 상태 */
   let lightsOn = true;      // 천장 불 켜짐(기본)
@@ -867,6 +888,116 @@ export function createAcademyScene(container, opts = {}) {
     runner.position.set(-0.8, 0.006, 0);
     runner.receiveShadow = true;
     scene.add(runner);
+  }
+
+  /* ────────────────────────── 복도 입구(-X 끝) 풍경 ──────────────────────────
+     360° 시점으로 뒤돌아 입구 쪽을 바라보며 걸어 돌아올 때 보이는 끝 벽입니다.
+     유리 이중문 · 상단 환기창 · 입구 명판 · 발 매트 · 화분 두 그루로
+     복도가 '어디론가 이어지는 입구'로 읽히게 마무리합니다. */
+  {
+    const EX = -HALF + 0.7;          // 복도 끝(-X) 벽 앞면
+    const FX = EX + 0.004;           // 벽면에 붙이는 면
+    const matDoorWood = new THREE.MeshStandardMaterial({ color: 0x6a4f34, roughness: 0.42, metalness: 0.06, envMapIntensity: 0.45 });
+    const matDoorAlu = new THREE.MeshStandardMaterial({ color: 0xc6cad1, roughness: 0.28, metalness: 0.82, envMapIntensity: 0.9 });
+    const matDoorDark = new THREE.MeshStandardMaterial({ color: 0x2a2e33, roughness: 0.78 });
+
+    // 끝 벽 위쪽을 옆 벽과 같은 벽지로 마감하고, 걸레받이·의자레일도 이어 준다
+    {
+      const wm = wallMap.clone();
+      wm.needsUpdate = true;
+      wm.wrapS = wm.wrapT = THREE.RepeatWrapping;
+      wm.repeat.set(1.6, 1);
+      const upper = new THREE.Mesh(
+        new THREE.PlaneGeometry(6.4, CH - 1.05),
+        new THREE.MeshStandardMaterial({ map: wm, roughness: 0.94, envMapIntensity: 0.18 }),
+      );
+      upper.rotation.y = Math.PI / 2;   // 복도 안쪽(+X)을 향하게
+      upper.position.set(FX, 1.05 + (CH - 1.05) / 2, 0);
+      scene.add(upper);
+      addBox(0.05, 0.14, 6.4, FX + 0.03, 0.07, 0, matBaseboard);
+      addBox(0.06, 0.09, 6.4, FX + 0.03, 1.07, 0, matChairRail);
+    }
+
+    // 문틀(짙은 나무색) — 벽에서 살짝 앞으로 나오게
+    addBox(0.16, 2.62, 0.18, FX + 0.08, 1.31, -1.58, matDoorWood);
+    addBox(0.16, 2.62, 0.18, FX + 0.08, 1.31, 1.58, matDoorWood);
+    addBox(0.16, 0.18, 3.34, FX + 0.08, 2.53, 0, matDoorWood);
+    // 문 안쪽 어두운 홈 — 유리 너머 깊이감
+    addBox(0.012, 2.44, 3.02, FX + 0.006, 1.22, 0, matDoorDark);
+
+    for (const zc of [-0.78, 0.78]) {
+      const tw = 0.06, gap = 0.70;      // 문짝 반폭 0.70(m)·테 두께
+      // 유리
+      addBox(0.02, 2.16, 1.32, FX + 0.035, 1.30, zc, matGlass, { cast: false });
+      // 문짝 테(알루미늄) — 세로 2 · 가로 3 · 가운데 창대
+      addBox(tw, 2.34, 0.08, FX + 0.055, 1.21, zc - gap, matDoorAlu);
+      addBox(tw, 2.34, 0.08, FX + 0.055, 1.21, zc + gap, matDoorAlu);
+      addBox(tw, 0.08, 1.48, FX + 0.055, 2.34, zc, matDoorAlu);
+      addBox(tw, 0.08, 1.48, FX + 0.055, 0.10, zc, matDoorAlu);
+      addBox(tw, 0.08, 1.48, FX + 0.055, 0.98, zc, matDoorAlu);
+      // 밀치개 손잡이(스테인리스) — 복도 안쪽으로 돌출
+      addBox(0.05, 0.055, 1.10, FX + 0.135, 1.06, zc + (zc < 0 ? 0.10 : -0.10), matDoorAlu);
+      for (const dz of [-0.42, 0.42]) {
+        addBox(0.07, 0.035, 0.035, FX + 0.10, 1.06, zc + (zc < 0 ? 0.10 : -0.10) + dz, matDoorAlu);
+      }
+    }
+    // 문짝 가운데 기둥
+    addBox(0.10, 2.42, 0.10, FX + 0.06, 1.21, 0, matDoorAlu);
+
+    // 상단 환기창(트랜섬)
+    addBox(0.10, 0.07, 3.2, FX + 0.06, 2.66, 0, matWhiteFrame);
+    addBox(0.10, 0.07, 3.2, FX + 0.06, 3.02, 0, matWhiteFrame);
+    addBox(0.02, 0.32, 3.06, FX + 0.035, 2.84, 0, matGlass, { cast: false });
+    for (const z of [-1.02, 0, 1.02]) addBox(0.08, 0.32, 0.05, FX + 0.05, 2.84, z, matWhiteFrame);
+
+    // 입구 명판
+    const signC = makeCanvas(1400, 200);
+    {
+      const g = signC.getContext('2d');
+      const grd = g.createLinearGradient(0, 0, 0, 200);
+      grd.addColorStop(0, '#295e50'); grd.addColorStop(1, '#1c4439');
+      g.fillStyle = grd; g.fillRect(0, 0, 1400, 200);
+      g.strokeStyle = '#d9b56c'; g.lineWidth = 8; g.strokeRect(9, 9, 1382, 182);
+      g.fillStyle = '#f6eeda'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.font = '800 74px "Malgun Gothic","Apple SD Gothic Neo",sans-serif';
+      g.fillText('만천초 교육시청 & 갤러리', 700, 80);
+      g.fillStyle = '#d9c79b';
+      g.font = '700 34px "Malgun Gothic","Apple SD Gothic Neo",sans-serif';
+      g.fillText('E N T R A N C E  ·  입 구', 700, 146);
+    }
+    addBox(0.05, 0.44, 3.06, FX + 0.02, 3.24, 0, matDoorWood);
+    const signFace = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.96, 0.36),
+      new THREE.MeshBasicMaterial({ map: canvasTex(signC, { aniso }), toneMapped: false }),
+    );
+    signFace.rotation.y = Math.PI / 2;
+    signFace.position.set(FX + 0.048, 3.24, 0);
+    scene.add(signFace);
+
+    // 발 매트 — 문 앞에 깔아 입구 느낌을 준다
+    {
+      const mc = makeCanvas(256, 384), g = mc.getContext('2d');
+      g.fillStyle = '#31564d'; g.fillRect(0, 0, 256, 384);
+      g.strokeStyle = 'rgba(233,220,184,.42)'; g.lineWidth = 10;
+      g.strokeRect(14, 14, 228, 356);
+      g.strokeStyle = 'rgba(233,220,184,.22)'; g.lineWidth = 4;
+      g.strokeRect(30, 30, 196, 324);
+      const mat = new THREE.MeshStandardMaterial({ map: canvasTex(mc, { aniso }), roughness: 0.97, envMapIntensity: 0.05 });
+      const doorMat = new THREE.Mesh(new THREE.PlaneGeometry(3.0, 1.7), mat);
+      doorMat.rotation.x = -Math.PI / 2;
+      doorMat.position.set(EX + 1.05, 0.007, 0);
+      doorMat.receiveShadow = true;
+      scene.add(doorMat);
+    }
+
+    // 문 옆 화분 두 그루
+    makePlant(-20.4, -2.45, 1.05, false);
+    makePlant(-20.4, 2.45, 1.05, false);
+
+    // 문가의 따뜻한 불빛 — 천장 불을 끄면(야간) 입구만 은은하게 밝게
+    entranceGlow = new THREE.PointLight(0xffd9a8, 0, 11, 2);
+    entranceGlow.position.set(EX + 1.5, 2.3, 0);
+    scene.add(entranceGlow);
   }
 
   /* ────────────────────────── 포스터 시스템 ────────────────────────── */
@@ -1800,6 +1931,7 @@ export function createAcademyScene(container, opts = {}) {
     for (const pl of pointLights) pl.intensity = lerp(30, 1.2, t);
     endGlow.intensity = lerp(30, 4, t);
     ledNightGlow.intensity = lerp(0, 26, t);
+    if (entranceGlow) entranceGlow.intensity = lerp(0, 9, t);
     renderer.toneMappingExposure = lerp(1.02, 0.96, t);
     matCeiling.color.copy(NIGHT_CEIL_DAY).lerp(NIGHT_CEIL, t);
     matLightPanel.emissiveIntensity = lerp(1.5, 0.02, t);
@@ -1863,44 +1995,113 @@ export function createAcademyScene(container, opts = {}) {
     camOrbit: 0, camOrbitTarget: 0, camFocus: START_X, portrait: false,
   };
 
-  /* 화면 기준 이동 축 — 시점 각도 하나로 계산한다 (카메라 리그가 옆으로 틀어져 있어도
-     화면 안쪽으로 똑바로 걸을 수 있도록, 카메라 실제 위치가 아닌 시점 방향을 쓴다)
-       θ=0   (영상 벽을 봄)  : 앞 = -Z, 오른쪽 = +X
-       θ=π/2 (복도 정면·LED) : 앞 = +X, 오른쪽 = +Z
-       θ=π   (사진 벽을 봄)  : 앞 = +Z, 오른쪽 = -X */
-  function screenAxes() {
-    const th = state.camOrbitTarget;
-    // 시점이 복도 정면(신조어 LED 방향, θ ≈ π/2 부근)을 보고 있을 때는
-    // 각도가 조금 비스듬해도 대각선으로 꺾이지 않고 복도 중앙(+X)으로 똑바로 직진한다.
-    if (th >= 0.45 && th <= Math.PI - 0.45) {
-      return { fX: 1, fZ: 0, rX: 0, rZ: 1 };
-    }
-    if (th > Math.PI - 0.45) {
-      return { fX: 0, fZ: 1, rX: -1, rZ: 0 };
-    }
-    return { fX: 0, fZ: -1, rX: 1, rZ: 0 };
+  /* ── 360° 시점 궤도 표 — 네 구도를 한 바퀴로 이어 붙인 곡선 ──
+     카메라 각도(phi)는 한 바퀴 도는 방향(감소)으로 이어 붙여 2π 주기로 샘플링하고,
+     반지름·높이·시선 목표점은 각각 주기 Catmull-Rom 으로 부드럽게 잇습니다. */
+  function buildOrbitTable(portrait) {
+    const rigs = VIEW_RIGS.map((r) => (portrait && r.portrait ? r.portrait : r));
+    const phi = [];
+    rigs.forEach((r, i) => {
+      let p = Math.atan2(r.dx, r.dz);
+      if (i > 0) while (p >= phi[i - 1]) p -= TAU;   // 항상 같은 방향으로 이어 붙임
+      phi.push(p);
+    });
+    return {
+      phi,
+      rad: rigs.map((r) => Math.hypot(r.dx, r.dz)),
+      y: rigs.map((r) => r.y),
+      lx: rigs.map((r) => r.lx),
+      lz: rigs.map((r) => r.lz),
+      ly: rigs.map((r) => r.ly),
+    };
+  }
+  const ORBIT_WIDE = buildOrbitTable(false);
+  const ORBIT_NARROW = buildOrbitTable(true);
+
+  /* 배열 하나를 궤도 비율 u(0~1)에서 주기적으로 샘플링. wrapTurns 면 각도처럼 ±2π 로 이어 붙입니다. */
+  function sampleOrbit(arr, u, wrapTurns) {
+    const n = arr.length;
+    const x = u * n;
+    const i = Math.floor(x);
+    const t = x - i;
+    const at = (k) => arr[((k % n) + n) % n] + (wrapTurns ? TAU * Math.floor(k / n) : 0);
+    return catmullRom(at(i - 1), at(i), at(i + 1), at(i + 2), t);
   }
 
-  /* 시점 회전 — 0(영상 벽 쪽) ~ π(반대편 사진 액자 벽 쪽) */
+  /* 시점 각도 θ(라디안, 2π 주기)에서의 카메라·시선 위치(아바타 기준 상대값) */
+  function orbitRigAt(theta, portrait) {
+    const table = portrait ? ORBIT_NARROW : ORBIT_WIDE;
+    const u = (((theta / TAU) % 1) + 1) % 1;
+    const phi = sampleOrbit(table.phi, u, true);
+    const rad = sampleOrbit(table.rad, u, false);
+    // 벽 쪽으로 돌아설 때는 둥근 사각 울타리 안으로 반지름을 줄여 벽을 뚫지 않는다
+    const s = Math.abs(Math.sin(phi)), c = Math.abs(Math.cos(phi));
+    const fence = Math.pow(Math.pow(s / ORBIT_A, ORBIT_N) + Math.pow(c / ORBIT_B, ORBIT_N), -1 / ORBIT_N);
+    const r = Math.min(rad, fence);
+    return {
+      x: Math.sin(phi) * r,
+      z: Math.cos(phi) * r,
+      y: sampleOrbit(table.y, u, false),
+      lx: sampleOrbit(table.lx, u, false),
+      ly: sampleOrbit(table.ly, u, false),
+      lz: sampleOrbit(table.lz, u, false),
+    };
+  }
+
+  /* 시점 각도를 -π ~ π 로 접기 / 같은 시점을 가리키되 기준 각도에서 가장 가까운 각도 찾기 */
+  function wrapAngle(v) {
+    let a = ((v % TAU) + TAU) % TAU;
+    if (a > Math.PI) a -= TAU;
+    return a;
+  }
+  function nearestTurn(base, ref) {
+    return base + Math.round((ref - base) / TAU) * TAU;
+  }
+  /* 영상 포스터 벽(-Z)을 보고 있는가 — 포스터 자동 열림·근접 안내 판단 */
+  function facingVideoWall(th = state.camOrbitTarget) {
+    return Math.abs(wrapAngle(th)) < Math.PI * 0.5;
+  }
+  /* 반대편 사진 액자 벽(+Z) 쪽을 보고 있는가 (0 ~ 2π 로 편 각도 기준) */
+  function isGalleryView(th = state.camOrbitTarget) {
+    const a = ((th % TAU) + TAU) % TAU;
+    return a > Math.PI * 0.5 && a < Math.PI * 1.5;
+  }
+
+  /* 화면 기준 이동 축 — 360° 시점을 45° 경계로 네 사분면에 나눠 4방향으로 맞춥니다.
+     시점 각도 하나로 계산하므로 카메라 리그가 옆으로 틀어져 있어도 화면 안쪽으로 똑바로 걷습니다.
+       a ≈ 0    (영상 벽을 봄)     : 앞 = -Z, 오른쪽 = +X
+       a ≈ π/2  (복도 정면·LED)    : 앞 = +X, 오른쪽 = +Z
+       a ≈ π    (사진 벽을 봄)     : 앞 = +Z, 오른쪽 = -X
+       a ≈ 3π/2 (뒤돌아 입구 쪽)   : 앞 = -X, 오른쪽 = -Z   ← 입구로 똑바로 걸어 돌아옵니다 */
+  function screenAxes() {
+    const a = ((state.camOrbitTarget % TAU) + TAU) % TAU;
+    const q = Math.round(a / (Math.PI / 2)) % 4;   // π/4 경계에서 가까운 축으로
+    if (q === 1) return { fX: 1, fZ: 0, rX: 0, rZ: 1 };    // 복도 정면(+X)
+    if (q === 2) return { fX: 0, fZ: 1, rX: -1, rZ: 0 };   // 사진 벽(+Z)
+    if (q === 3) return { fX: -1, fZ: 0, rX: 0, rZ: -1 };  // 뒤돌아 입구(-X)
+    return { fX: 0, fZ: -1, rX: 1, rZ: 0 };                // 영상 벽(-Z)
+  }
+
+  /* 시점 회전 — 360° 연속(2π 주기). 각도는 계속 더하고 빼도 되며, 같은 시점을 가리키는
+     값 중 지금 각도에서 가장 가까운 쪽으로 목표를 잡아 짧은 쪽으로 돕니다. */
   function setOrbitTarget(v) {
     const prev = state.camOrbitTarget;
-    const next = clamp(v, 0, Math.PI);
+    const next = nearestTurn(v, prev);
     if (Math.abs(next - prev) < 1e-5) return prev;
     state.camOrbitTarget = next;
-    // 시점이 영상 벽 ↔ 사진 벽 사이를 넘을 때만 화면(버튼)에 알린다
-    const wasGallery = prev > Math.PI / 2;
-    const isGallery = next > Math.PI / 2;
-    if (wasGallery !== isGallery) opts.onViewChange?.(isGallery);
+    // 영상 벽 쪽 ↔ 사진 벽 쪽 경계를 넘을 때만 화면(버튼)에 알린다
+    const wasGallery = isGalleryView(prev);
+    const nowGallery = isGalleryView(next);
+    if (wasGallery !== nowGallery) opts.onViewChange?.(nowGallery);
     return next;
   }
   function nudgeOrbit(dir) {
+    // dir>0 : ⟳ (사진 벽 → 입구 쪽으로 한 칸), dir<0 : ⟲ — 한 번에 90°, 360° 내내 이어집니다
     const step = Math.PI / 2;
-    const cur = state.camOrbitTarget;
-    // dir>0 : 반대편(사진 벽) 쪽으로, dir<0 : 영상 벽 쪽으로 반 걸음씩
-    return setOrbitTarget(dir > 0 ? Math.min(Math.PI, cur + step) : Math.max(0, cur - step));
+    return setOrbitTarget(state.camOrbitTarget + (dir > 0 ? step : -step));
   }
   function toggleGallery() {
-    return setOrbitTarget(state.camOrbitTarget > Math.PI / 2 ? 0 : Math.PI);
+    return setOrbitTarget(isGalleryView() ? 0 : Math.PI);
   }
   function lookGallery() { return setOrbitTarget(Math.PI); }
   function lookCorridor() { return setOrbitTarget(0); }
@@ -2126,7 +2327,7 @@ export function createAcademyScene(container, opts = {}) {
       if (!p || Math.abs(state.x - p.stationX) > 2.5) state.suppress.delete(id);
     }
     if (state.nearFilm && !opts.isBlocked?.() && !state.suppress.has(state.nearFilm) && Math.abs(state.vx) < 0.45
-        && state.camOrbitTarget < Math.PI * 0.5) {   // 반대편 사진 벽을 보고 있을 때는 영상이 저절로 열리지 않게
+        && facingVideoWall()) {   // 영상 벽 쪽을 보고 있을 때만 영상이 저절로 열리게
       if (state.dwellFilm === state.nearFilm) state.dwell += dt;
       else { state.dwellFilm = state.nearFilm; state.dwell = 0; }
       if (state.dwell > 0.55) { const id = state.nearFilm; state.dwell = 0; state.dwellFilm = null; openFilm(id); }
@@ -2134,28 +2335,30 @@ export function createAcademyScene(container, opts = {}) {
       state.dwell = 0; state.dwellFilm = null;
     }
 
-    /* 카메라 — 시점 궤도(θ)에 맞춰 캐릭터 둘레를 부드럽게 돈다 */
+    /* 카메라 — 360° 시점 궤도(θ)에 맞춰 캐릭터 둘레를 부드럽게 돈다 */
     state.camX = damp(state.camX, state.x, 3.2, dt);
     state.camZ = damp(state.camZ, state.z, 3.0, dt);
     state.camOrbit = damp(state.camOrbit, state.camOrbitTarget, 3.4, dt);
-    const mix = (1 - Math.cos(state.camOrbit)) / 2;   // 0 → 1 (θ: 0 → π)
+    // 여러 번 돌아 각도 값이 커져도(2π 배수) 시점은 그대로 — 계산이 가볍도록 정리
+    if (Math.abs(state.camOrbit - state.camOrbitTarget) < 1e-4 && Math.abs(state.camOrbit) > TAU * 2) {
+      const k = Math.round(state.camOrbit / TAU) * TAU;
+      state.camOrbit -= k; state.camOrbitTarget -= k;
+    }
     // 사진 액자 벽으로 시점이 돌아가도 캐릭터는 화면 왼쪽에 남겨 두고, 액자가 복도 폭에 고르게 걸려 있어
     // 어느 위치에서든 가까운 액자가 함께 보인다.
     state.camFocus = damp(state.camFocus, state.camX, 2.4, dt);
-    // 캐릭터 둘레를 도는 궤도(각도·반지름)로 위치를 잡고, 시선은 벽 쪽으로 함께 돌린다.
-    // 좌우(z) 걷기를 따라가되, 카메라가 벽을 뚫지 않도록 궤도 중심은 복도 중앙(CZ)에 둔다.
-    const gal = state.portrait ? GAL_RIG_NARROW : GAL_RIG_WIDE;
-    const phi = lerp(CAM_PHI, state.portrait ? GAL_NARROW_PHI : GAL_WIDE_PHI, mix);
-    const rad = lerp(CAM_RAD, state.portrait ? GAL_NARROW_RAD : GAL_WIDE_RAD, mix);
+    // 캐릭터 둘레를 도는 궤도에서 위치를 잡고, 시선은 벽 쪽으로 함께 돌린다.
+    // 좌우(z) 걷기를 따라가되, 카메라가 벽을 뚫지 않도록 궤도는 벽 안쪽으로 제한한다.
+    const rig = orbitRigAt(state.camOrbit, state.portrait);
     camPos.set(
-      state.camFocus + Math.sin(phi) * rad,
-      lerp(CAM_RIG.y, gal.y, mix) + Math.sin(state.phase) * 0.012 * state.walkAmt,
-      clamp(CZ + Math.cos(phi) * rad, CAM_Z_LIMIT[0], CAM_Z_LIMIT[1]),
+      state.camFocus + rig.x,
+      rig.y + Math.sin(state.phase) * 0.012 * state.walkAmt,
+      clamp(CZ + rig.z, CAM_Z_LIMIT[0], CAM_Z_LIMIT[1]),
     );
     camLook.set(
-      state.camFocus + lerp(CAM_RIG.lx, gal.lx, mix),
-      lerp(CAM_RIG.ly, gal.ly, mix),
-      clamp(CZ + lerp(CAM_RIG.lz, gal.lz, mix) + state.camZ * 0.5, CAM_Z_LIMIT[0], CAM_Z_LIMIT[1]),
+      state.camFocus + rig.lx,
+      rig.ly,
+      clamp(CZ + rig.lz + state.camZ * 0.5, LOOK_Z_LIMIT[0], LOOK_Z_LIMIT[1]),
     );
     camera.position.copy(camPos);
     camera.lookAt(camLook);
@@ -2167,21 +2370,20 @@ export function createAcademyScene(container, opts = {}) {
       const walking = Math.hypot(state.vx, state.vz) > 0.35;
       const nearPoster = state.nearFilm ? posterById.get(state.nearFilm) : null;
       let yawTarget;
-      const lookMix = clamp(state.camOrbit / Math.PI, 0, 1);
       if (walking) {
         // 실제 2차원 이동 벡터(atan2(dx, dz))를 향해 부드럽게 회전:
         // 앞·뒤·옆모습이 걸음 방향에 맞춰 자연스럽게 바뀐다
         yawTarget = Math.atan2(state.vx, state.vz);
-      } else if (nearPoster && lookMix < 0.5) {
+      } else if (nearPoster && facingVideoWall()) {
         // 액자 앞(관람 위치)에서는 미술관 벽(-Z)의 액자 쪽으로 몸을 틀어 감상하되,
         // 살짝 카메라 쪽으로 열어 옆모습이 자연스럽게 보이도록
         const toPoster = Math.atan2(nearPoster.x - state.x, (WALL_FRONT + 0.06) - state.z);
         const toCam = Math.atan2(camPos.x - state.x, camPos.z - state.z);
         yawTarget = angLerp(toPoster, toCam, 0.50);
       } else {
-        // 서 있을 때는 복도 안쪽(+X)을 바라보는 자연스러운 뒷모습,
-        // 시점이 반대편으로 돌아가면 사진 액자 벽(+Z) 쪽으로 몸을 틀어 감상하는 자세
-        yawTarget = IDLE_YAW * (1 - lookMix);
+        // 서 있을 때는 카메라가 바라보는 쪽(화면 안쪽)을 함께 바라본다 —
+        // 시점이 360° 어느 쪽으로 돌아가 있든 자연스러운 뒷모습이 된다.
+        yawTarget = Math.atan2(camLook.x - camPos.x, camLook.z - camPos.z);
       }
       state.yaw = angLerp(state.yaw, yawTarget, 1 - Math.exp(-dt * 4.6));
       state.posterLook = damp(state.posterLook, (!walking && nearPoster) ? 1 : 0, 5, dt);
@@ -2334,13 +2536,27 @@ export function createAcademyScene(container, opts = {}) {
         return [Math.round(r.left + (v.x * 0.5 + 0.5) * r.width), Math.round(r.top + (-v.y * 0.5 + 0.5) * r.height)];
       });
     },
-    /* 시점(카메라 궤도) 제어 — 0 = 영상 벽 쪽, π = 반대편 사진 액자 벽 쪽 */
+    /* 시점(카메라 궤도) 제어 — 360° 연속(2π 주기)
+       0 = 영상 포스터 벽, π/2 = 복도 정면(LED), π = 반대편 사진 액자 벽, 3π/2 = 뒤돌아 입구 쪽 */
     nudgeOrbit,
     toggleGallery,
     lookGallery,
     lookCorridor,
-    getOrbit() { return { current: state.camOrbit, target: state.camOrbitTarget }; },
-    setOrbit(v) { setOrbitTarget(v); state.camOrbit = state.camOrbitTarget; },
+    getOrbit() {
+      return {
+        current: state.camOrbit,
+        target: state.camOrbitTarget,
+        angle: Math.round(wrapAngle(state.camOrbitTarget) * 1000) / 1000,
+        gallery: isGalleryView(),
+      };
+    },
+    setOrbit(v) {
+      const next = nearestTurn(v, state.camOrbitTarget);
+      const wasGallery = isGalleryView();
+      state.camOrbitTarget = next;
+      state.camOrbit = next;
+      if (wasGallery !== isGalleryView()) opts.onViewChange?.(isGalleryView());
+    },
     openNear() { if (state.nearFilm) openFilm(state.nearFilm); },
     resize,
     getStations() { const o = {}; for (const id of posterOrder) o[id] = posterById.get(id)?.stationX ?? 0; return o; },
