@@ -835,9 +835,29 @@ export function createAcademyScene(container, opts = {}) {
     if (p) p.ribbon.visible = !!watched;
   }
 
-  /* ────────────────────────── 아바타 ────────────────────────── */
+  /* ────────────────────────── 아바타 (4방향 빌보드 캐릭터) ────────────────────────── */
   let avatarRoot = null, avatarParts = null, avatarGender = '';
   let badgeCanvas = null, badgeTex = null;
+
+  // 4방향 투명 PNG — 원본 416×1024를 가로 512px(512×1260)로 키우고 몸통 축을 중앙에 맞춰 저장
+  const CHAR_H = 1.84;                        // 텍스처 캔버스 전체(세로 1260px)의 월드 높이(m)
+  const CHAR_W = CHAR_H * (512 / 1260);       // ≈ 0.748m (모든 방향 동일 비율 → 찌그러짐 없음)
+  const CHAR_FOOT_PAD = (33 / 1260) * CHAR_H; // 캔버스 아래 여백 — 발끝이 정확히 바닥(y=0)에 닿도록
+  const CHAR_VIEWS = ['front', 'back', 'left', 'right'];
+  const charTextures = { boy: {}, girl: {} };
+  {
+    const loader = new THREE.TextureLoader();
+    for (const g of ['boy', 'girl']) {
+      for (const v of CHAR_VIEWS) {
+        const t = loader.load(`./char_${g}_${v}.png`);
+        t.colorSpace = THREE.SRGBColorSpace;
+        t.anisotropy = aniso;
+        t.minFilter = THREE.LinearMipmapLinearFilter;
+        t.magFilter = THREE.LinearFilter;
+        charTextures[g][v] = t;
+      }
+    }
+  }
 
   function drawBadge(name, job) {
     if (!badgeCanvas) return;
@@ -857,261 +877,73 @@ export function createAcademyScene(container, opts = {}) {
     if (badgeTex) badgeTex.needsUpdate = true;
   }
 
-  function drawFaceTexture() {
-    const c = makeCanvas(512, 427), g = c.getContext('2d');
-    g.lineCap = 'round'; g.lineJoin = 'round';
-    // 볼터치 (은은하고 따뜻한 핑크)
-    for (const cx of [104, 408]) {
-      const grd = g.createRadialGradient(cx, 306, 4, cx, 306, 70);
-      grd.addColorStop(0, 'rgba(255,152,150,.40)');
-      grd.addColorStop(.6, 'rgba(255,152,150,.14)');
-      grd.addColorStop(1, 'rgba(255,152,150,0)');
-      g.fillStyle = grd; g.beginPath(); g.ellipse(cx, 306, 72, 46, 0, 0, Math.PI * 2); g.fill();
-    }
-    // 눈썹 (부드러운 갈색 · 가늘고 완만한 곡선)
-    g.strokeStyle = 'rgba(128,95,80,.78)'; g.lineWidth = 7;
-    g.beginPath(); g.moveTo(126, 164); g.quadraticCurveTo(166, 148, 206, 160); g.stroke();
-    g.beginPath(); g.moveTo(306, 160); g.quadraticCurveTo(346, 148, 386, 164); g.stroke();
-    // 눈 (동그랗고 순한 느낌)
-    for (const cx of [166, 346]) {
-      // 흰자 (부드러운 타원)
-      g.fillStyle = 'rgba(255,252,250,.95)';
-      g.beginPath(); g.ellipse(cx, 232, 40, 44, 0, 0, Math.PI * 2); g.fill();
-      // 윗눈꺼풀 그늘 (깊지 않은 은은한 음영)
-      const lid = g.createLinearGradient(0, 188, 0, 234);
-      lid.addColorStop(0, 'rgba(150,120,120,.20)'); lid.addColorStop(1, 'rgba(150,120,120,0)');
-      g.fillStyle = lid;
-      g.beginPath(); g.ellipse(cx, 232, 39, 43, 0, Math.PI, Math.PI * 2); g.fill();
-      // 홍채 (따뜻한 갈색)
-      const grd = g.createLinearGradient(0, 200, 0, 272);
-      grd.addColorStop(0, '#5c4539'); grd.addColorStop(.55, '#8e674e'); grd.addColorStop(1, '#c9a07c');
-      g.fillStyle = grd;
-      g.beginPath(); g.ellipse(cx, 234, 29, 34, 0, 0, Math.PI * 2); g.fill();
-      // 동공 (작고 둥글게)
-      g.fillStyle = '#3b2b26';
-      g.beginPath(); g.ellipse(cx, 236, 13, 16, 0, 0, Math.PI * 2); g.fill();
-      // 작은 흰 하이라이트
-      g.fillStyle = 'rgba(255,255,255,.96)';
-      g.beginPath(); g.arc(cx - 10, 220, 8.5, 0, Math.PI * 2); g.fill();
-      g.fillStyle = 'rgba(255,255,255,.72)';
-      g.beginPath(); g.arc(cx + 10, 250, 4.2, 0, Math.PI * 2); g.fill();
-      // 윗눈꺼풀 선 (얇고 부드러운 갈색)
-      g.strokeStyle = '#5e453b'; g.lineWidth = 6.5;
-      g.beginPath(); g.ellipse(cx, 232, 40, 44, 0, Math.PI * 1.08, Math.PI * 1.92); g.stroke();
-      // 아랫선 (아주 연하게)
-      g.strokeStyle = 'rgba(110,80,70,.25)'; g.lineWidth = 3;
-      g.beginPath(); g.ellipse(cx, 234, 31, 36, 0, Math.PI * 0.2, Math.PI * 0.8); g.stroke();
-    }
-    // 속눈썹 끝 (짧고 자연스럽게, 눈 바깥쪽만)
-    g.strokeStyle = 'rgba(94,69,59,.75)'; g.lineWidth = 4.5;
-    g.beginPath(); g.moveTo(129, 214); g.lineTo(118, 205); g.stroke();
-    g.beginPath(); g.moveTo(383, 214); g.lineTo(394, 205); g.stroke();
-    // 코 (작은 곡선)
-    g.strokeStyle = 'rgba(214,162,138,.9)'; g.lineWidth = 5;
-    g.beginPath(); g.moveTo(250, 300); g.quadraticCurveTo(256, 306, 262, 300); g.stroke();
-    // 입 (부드러운 미소)
-    g.strokeStyle = '#c26e74'; g.lineWidth = 7.5;
-    g.beginPath(); g.moveTo(222, 340); g.quadraticCurveTo(256, 366, 290, 340); g.stroke();
-    g.fillStyle = 'rgba(226,138,140,.28)';
-    g.beginPath(); g.moveTo(224, 341); g.quadraticCurveTo(256, 366, 288, 341); g.quadraticCurveTo(256, 352, 224, 341); g.fill();
-    const t = canvasTex(c, { srgb: true });
-    return t;
-  }
-  const faceTexture = drawFaceTexture();
-
   function buildAvatar(gender, job, name) {
-    const isF = gender !== '남';
-    const mat = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: o.r ?? 0.68, metalness: o.m ?? 0, envMapIntensity: o.e ?? 0.35, flatShading: !!o.flat, side: o.side ?? THREE.FrontSide, transparent: !!o.transparent, opacity: o.opacity ?? 1, map: o.map || null });
-
-    const skinMat = mat(0xf7d2b6, { r: 0.58, e: 0.4 });
-    const hairMat = mat(isF ? 0x3d2823 : 0x231b1d, { r: 0.36, e: 0.55 });
-    const hairHiMat = mat(isF ? 0x6a473b : 0x43343a, { r: 0.4, e: 0.5 });
-    const topMat = isF ? mat(0x93add9, { r: 0.82, e: 0.3 }) : mat(0x273a62, { r: 0.66, e: 0.35 });
-    const topDarkMat = isF ? mat(0x7d97c7, { r: 0.82, e: 0.3 }) : mat(0x1f2f50, { r: 0.66, e: 0.35 });
-    const shirtMat = mat(0xfbfaf4, { r: 0.7, e: 0.25 });
-    const skirtMat = mat(0x2a3f66, { r: 0.72, e: 0.3, flat: true, side: THREE.DoubleSide });
-    const trouserMat = mat(0x2e3950, { r: 0.75, e: 0.28 });
-    const sockMat = mat(0xf7f5ef, { r: 0.85 });
-    const shoeMat = mat(isF ? 0xf7f4ec : 0x3c2c23, { r: 0.5, e: 0.3 });
-    const soleMat = mat(isF ? 0xcdd6e2 : 0x211915, { r: 0.7 });
-    const clipMat = mat(0xf29bb1, { r: 0.4, e: 0.4 });
-    const goldMat = mat(0xe2bd6c, { r: 0.3, m: 0.6, e: 0.7 });
-
+    const gkey = gender === '남' ? 'boy' : 'girl';
     const root = new THREE.Group();
-    const lean = new THREE.Group(); root.add(lean);
-    const yaw = new THREE.Group(); lean.add(yaw);
-    const body = new THREE.Group(); yaw.add(body);
+    const billboard = new THREE.Group();  // 매 프레임 카메라 쪽을 수평으로 바라보는 평면 (종잇장처럼 얇아지지 않음)
+    root.add(billboard);
+    const bob = new THREE.Group();        // 보행 상하 바운스
+    billboard.add(bob);
+    const sway = new THREE.Group();       // 허리 높이(0.92m)를 축으로 한 좌우 기울기
+    sway.position.y = 0.92;
+    bob.add(sway);
 
-    function mesh(geo, material, parent, x = 0, y = 0, z = 0, cast = true) {
-      const m = new THREE.Mesh(geo, material);
-      m.position.set(x, y, z); m.castShadow = cast; parent.add(m);
-      return m;
+    const geo = new THREE.PlaneGeometry(CHAR_W, CHAR_H);
+    const mat = new THREE.MeshBasicMaterial({
+      map: charTextures[gkey].front,
+      transparent: true, alphaTest: 0.15, toneMapped: false,
+      side: THREE.FrontSide, depthWrite: true,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(0, CHAR_H / 2 - CHAR_FOOT_PAD - sway.position.y, 0);
+    mesh.renderOrder = 2;
+    sway.add(mesh);
+
+    // 이름 배지 (머리 위 · 스프라이트라 항상 카메라 쪽을 향함)
+    if (!badgeCanvas) {
+      badgeCanvas = makeCanvas(256, 120);
+      badgeTex = canvasTex(badgeCanvas, { aniso });
     }
-
-    /* 다리 */
-    const legGeo = new THREE.CapsuleGeometry(isF ? 0.056 : 0.064, isF ? 0.41 : 0.40, 6, 14);
-    const legMat = isF ? skinMat : trouserMat;
-    const legL = new THREE.Group(); legL.position.set(-0.082, 0.62, 0); body.add(legL);
-    const legR = new THREE.Group(); legR.position.set(0.082, 0.62, 0); body.add(legR);
-    for (const [leg, sign] of [[legL, -1], [legR, 1]]) {
-      mesh(legGeo, legMat, leg, 0, -0.255, 0);
-      if (isF) mesh(new THREE.CylinderGeometry(0.061, 0.06, 0.085, 14), sockMat, leg, 0, -0.418, 0);
-      // 신발 (둥근 앞코)
-      const shoe = mesh(new THREE.SphereGeometry(0.075, 18, 12), shoeMat, leg, 0, isF ? -0.55 : -0.525, 0.028);
-      shoe.scale.set(0.95, 0.62, 1.5);
-      const sole = mesh(new THREE.SphereGeometry(0.074, 16, 10), soleMat, leg, 0, (isF ? -0.55 : -0.525) - 0.032, 0.03);
-      sole.scale.set(0.96, 0.26, 1.48);
-      // 신발 포인트 (female: pastel stripe)
-      if (isF) {
-        const strap = mesh(new THREE.TorusGeometry(0.058, 0.011, 8, 16, Math.PI), topMat, leg, 0, -0.522, 0.075);
-        strap.rotation.x = 0.4; strap.rotation.z = Math.PI;
-      }
-    }
-
-    /* 치마 / 바지 허리 */
-    if (isF) {
-      const skirt = mesh(new THREE.CylinderGeometry(0.148, 0.285, 0.35, 20, 1, true), skirtMat, body, 0, 0.70, 0);
-      skirt.rotation.y = Math.PI / 20;
-      // 허리 밴드
-      mesh(new THREE.TorusGeometry(0.148, 0.018, 8, 24), topDarkMat, body, 0, 0.865, 0).rotation.x = Math.PI / 2;
-    } else {
-      const hips = mesh(new THREE.CylinderGeometry(0.150, 0.135, 0.20, 18), trouserMat, body, 0, 0.80, 0);
-      hips.scale.z = 0.78;
-      mesh(new THREE.TorusGeometry(0.15, 0.016, 8, 24), mat(0x232c40), body, 0, 0.89, 0).rotation.x = Math.PI / 2;
-    }
-
-    /* 몸통 (카디건/자켓) */
-    const torso = mesh(new THREE.CapsuleGeometry(0.155, 0.20, 10, 24), topMat, body, 0, 1.0, 0);
-    torso.scale.set(1.02, 1, 0.74);
-
-    // 셔츠 V (흰색 카라)
-    {
-      const shape = new THREE.Shape();
-      shape.moveTo(-0.072, 0.105); shape.lineTo(0.072, 0.105); shape.lineTo(0.014, -0.075); shape.quadraticCurveTo(0, -0.088, -0.014, -0.075); shape.closePath();
-      const v = new THREE.Mesh(new THREE.ShapeGeometry(shape), shirtMat);
-      v.position.set(0, 1.145, 0.118); v.rotation.x = -0.16;
-      body.add(v);
-      // 카라 날개
-      for (const s of [-1, 1]) {
-        const wing = mesh(new THREE.BoxGeometry(0.07, 0.028, 0.012), shirtMat, body, s * 0.048, 1.222, 0.098);
-        wing.rotation.z = s * -0.55; wing.rotation.x = -0.25;
-      }
-      // 카디건 버튼
-      for (const y of [1.03, 0.96]) mesh(new THREE.SphereGeometry(0.013, 10, 8), shirtMat, body, 0.01, y, 0.121, false);
-      // 카디건 앞 여밈선
-      const line = mesh(new THREE.BoxGeometry(0.012, 0.30, 0.01), topDarkMat, body, 0.01, 1.0, 0.112, false);
-      line.rotation.x = 0.05;
-    }
-
-    // 명찰
-    badgeCanvas = makeCanvas(256, 120);
-    badgeTex = canvasTex(badgeCanvas, { aniso });
     drawBadge(name, job);
-    {
-      const bm = new THREE.MeshBasicMaterial({ map: badgeTex, transparent: true, toneMapped: true });
-      const badge = new THREE.Mesh(new THREE.PlaneGeometry(0.112, 0.053), bm);
-      badge.position.set(0.068, 1.075, 0.123);
-      badge.rotation.x = -0.1;
-      body.add(badge);
-    }
+    const badgeMat = new THREE.SpriteMaterial({ map: badgeTex, transparent: true, depthWrite: false, toneMapped: false });
+    const badge = new THREE.Sprite(badgeMat);
+    badge.scale.set(0.36, 0.169, 1);
+    badge.position.set(0, 1.94 - sway.position.y, 0);
+    badge.renderOrder = 3;
+    sway.add(badge);
 
-    /* 팔 */
-    const armGeo = new THREE.CapsuleGeometry(0.05, 0.25, 6, 14);
-    const armL = new THREE.Group(); armL.position.set(-0.188, 1.155, 0); body.add(armL);
-    const armR = new THREE.Group(); armR.position.set(0.188, 1.155, 0); body.add(armR);
-    armL.rotation.z = -0.14; armR.rotation.z = 0.14;
-    for (const arm of [armL, armR]) {
-      mesh(armGeo, topMat, arm, 0, -0.155, 0);
-      const hand = mesh(new THREE.SphereGeometry(0.052, 16, 12), skinMat, arm, 0, -0.33, 0);
-      hand.scale.set(0.95, 1.05, 0.9);
-      // 소매 커프스
-      mesh(new THREE.CylinderGeometry(0.053, 0.053, 0.035, 14), shirtMat, arm, 0, -0.29, 0, false);
-    }
-
-    /* 목 & 머리 */
-    mesh(new THREE.CylinderGeometry(0.05, 0.055, 0.13, 16), skinMat, body, 0, 1.275, 0);
-
-    const headGroup = new THREE.Group();
-    headGroup.position.set(0, 1.30, 0);
-    body.add(headGroup);
-    const HC = 0.17; // 머리 중심 local y
-
-    const head = mesh(new THREE.SphereGeometry(0.21, 28, 22), skinMat, headGroup, 0, HC, 0);
-    head.scale.set(1, 1.02, 0.97);
-
-    // 얼굴 텍스처 (구 표면에 맞춘 곡면 패치)
-    {
-      const R = 0.2135;
-      const geo = new THREE.PlaneGeometry(0.30, 0.25, 14, 12);
-      const pos = geo.attributes.position;
-      for (let i = 0; i < pos.count; i++) {
-        const x = pos.getX(i), y = pos.getY(i);
-        pos.setZ(i, Math.sqrt(Math.max(0.0001, R * R - x * x - y * y)));
-      }
-      geo.computeVertexNormals();
-      const faceMat = new THREE.MeshStandardMaterial({ map: faceTexture, transparent: true, roughness: 0.6, metalness: 0, envMapIntensity: 0.2, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-      const face = new THREE.Mesh(geo, faceMat);
-      face.position.set(0, HC, 0.004);
-      headGroup.add(face);
-    }
-
-    /* 헤어 */
-    // 뒤 통머리
-    const backHair = mesh(new THREE.SphereGeometry(0.238, 26, 20), hairMat, headGroup, 0, HC + 0.012, -0.075);
-    backHair.scale.set(1.04, 0.98, 0.86);
-    // 정수리 커버
-    const crown = mesh(new THREE.SphereGeometry(0.228, 26, 20), hairMat, headGroup, 0, HC + 0.125, -0.018);
-    crown.scale.set(1.03, 0.72, 0.99);
-    // 앞머리 (둥근 컬)
-    const bangPos = isF
-      ? [[-0.155, 0.305, 0.135, 0.085], [-0.075, 0.325, 0.172, 0.082], [0.02, 0.332, 0.182, 0.08], [0.11, 0.322, 0.165, 0.082], [0.172, 0.30, 0.132, 0.078]]
-      : [[-0.14, 0.318, 0.14, 0.078], [-0.055, 0.338, 0.168, 0.076], [0.045, 0.34, 0.168, 0.074], [0.135, 0.318, 0.14, 0.078]];
-    for (const [bx, by, bz, br] of bangPos) {
-      const b = mesh(new THREE.SphereGeometry(br, 16, 12), hairMat, headGroup, bx, HC + (by - HC), bz);
-      b.scale.set(1.05, 0.78, 0.62);
-      b.rotation.z = bx * -1.2;
-    }
-    // 하이라이트 (윤기)
-    const shine = mesh(new THREE.SphereGeometry(0.115, 16, 10), hairHiMat, headGroup, -0.055, HC + 0.205, 0.04, false);
-    shine.scale.set(1.35, 0.32, 0.7);
-    shine.material = new THREE.MeshStandardMaterial({ color: isF ? 0x7a5546 : 0x54434a, roughness: 0.32, metalness: 0, transparent: true, opacity: 0.55 });
-
-    if (isF) {
-      // 옆머리 (단발 느낌)
-      for (const s of [-1, 1]) {
-        const lock = mesh(new THREE.CapsuleGeometry(0.06, 0.17, 8, 14), hairMat, headGroup, s * 0.195, HC - 0.02, 0.035);
-        lock.rotation.z = s * 0.1;
-        lock.scale.z = 0.85;
-      }
-      // 머리핀 (꽃/리본)
-      const clip = mesh(new THREE.SphereGeometry(0.042, 14, 12), clipMat, headGroup, 0.175, HC + 0.135, 0.13, false);
-      clip.scale.set(1.15, 0.85, 0.6); clip.rotation.z = 0.5;
-      const clip2 = mesh(new THREE.SphereGeometry(0.03, 14, 12), clipMat, headGroup, 0.125, HC + 0.165, 0.14, false);
-      clip2.scale.set(1.1, 0.8, 0.6); clip2.rotation.z = -0.4;
-      mesh(new THREE.SphereGeometry(0.018, 12, 10), goldMat, headGroup, 0.155, HC + 0.152, 0.155, false);
-    } else {
-      // 남성: 옆머리 짧게
-      for (const s of [-1, 1]) {
-        const side = mesh(new THREE.SphereGeometry(0.09, 16, 12), hairMat, headGroup, s * 0.178, HC + 0.14, 0.01);
-        side.scale.set(0.6, 0.9, 0.95);
-      }
-    }
-
-    // 캐스팅 그림자 (블롭)
+    // 바닥 타원 그림자 (기존 유지 · 빌보드/바운스와 무관하게 바닥에 고정)
     const blob = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.62), new THREE.MeshBasicMaterial({ map: blobMap, transparent: true, depthWrite: false, toneMapped: false }));
     blob.rotation.x = -Math.PI / 2;
     blob.position.y = 0.012;
     blob.renderOrder = 1;
     root.add(blob);
 
-    return { root, lean, yaw, body, headGroup, legL, legR, armL, armR };
+    return { root, billboard, bob, sway, mesh, mat, badge, gkey, view: 'front' };
+  }
+
+  // 카메라가 캐릭터 정면에서 얼마나 돌아가 있는지(rel)에 따라 4방향 텍스처 선택
+  //  rel = 0 → 정면(front), ±π → 뒤(back), + → 카메라가 캐릭터 왼쪽(left), − → 오른쪽(right)
+  function pickCharView(rel) {
+    const a = Math.atan2(Math.sin(rel), Math.cos(rel));
+    const aa = Math.abs(a);
+    // 카메라가 캐릭터 왼쪽 뒤(-50° 안팎)에서 따라오므로 정면/뒷면 판정은 여유 있게 잡는다
+    if (aa <= Math.PI / 3) return 'front';
+    if (aa >= (Math.PI * 3) / 4) return 'back';
+    return a > 0 ? 'left' : 'right';
+  }
+
+  function setCharView(p, view) {
+    if (p.view === view) return;
+    p.view = view;
+    p.mat.map = charTextures[p.gkey][view];
+    p.mat.needsUpdate = true;
   }
 
   function disposeAvatar(root) {
     root.traverse(o => {
       if (o.geometry) o.geometry.dispose();
-      if (o.material && o.material.map !== badgeTex && o.material.map !== faceTexture) {
-        // 공유 재질(모든 material이 개별 생성이므로) 정리
+      if (o.material) {
         if (Array.isArray(o.material)) o.material.forEach(m => m.dispose()); else o.material.dispose();
       }
     });
@@ -1321,7 +1153,7 @@ export function createAcademyScene(container, opts = {}) {
       let yawTarget;
       if (moving) {
         // 실제 이동 방향(atan2(dx, dz), 복도 ±X)으로 부드럽게 회전:
-        // +X로 걸으면 뒷모습, -X로 걸어오면 앞모습이 보임
+        // +X로 걸으면 복도 안쪽을 향해 뒷모습, -X로 걸어오면 앞모습이 보임
         yawTarget = Math.atan2(state.vx, 0);
       } else if (nearPoster) {
         // 액자 앞(관람 위치)에서는 미술관 벽(-Z)의 액자 쪽으로 몸을 틀어 감상하되,
@@ -1334,22 +1166,19 @@ export function createAcademyScene(container, opts = {}) {
         yawTarget = IDLE_YAW;
       }
       state.yaw = angLerp(state.yaw, yawTarget, 1 - Math.exp(-dt * 4.6));
-      p.yaw.rotation.y = state.yaw;
       state.posterLook = damp(state.posterLook, (!moving && nearPoster) ? 1 : 0, 5, dt);
-      p.lean.rotation.z = -state.vx / SPEED * 0.055;
-      p.lean.rotation.x = 0; // (forward lean via body not needed)
-      const sinp = Math.sin(state.phase);
+
+      // 빌보드: 캐릭터 평면은 항상 카메라를 수평으로 바라보고(얇아짐 방지),
+      // 카메라가 바라보는 상대 각도(rel)로 4방향 텍스처를 고른다.
+      const camAngle = Math.atan2(camPos.x - state.x, camPos.z - AVATAR_Z);
+      p.billboard.rotation.y = camAngle;
+      setCharView(p, pickCharView(camAngle - state.yaw));
+
+      // 보행: 경쾌한 상하 바운스 + 허리 축 좌우 스웨이 (+ 미세한 호흡)
       const w = state.walkAmt;
-      p.legL.rotation.x = sinp * 0.62 * w;
-      p.legR.rotation.x = -sinp * 0.62 * w;
-      p.armL.rotation.x = -sinp * 0.52 * w;
-      p.armR.rotation.x = sinp * 0.52 * w;
-      p.armL.rotation.z = -0.14 - 0.03 * w;
-      p.armR.rotation.z = 0.14 + 0.03 * w;
-      p.body.position.y = Math.abs(Math.sin(state.phase)) * 0.026 * w + Math.sin(elapsed * 1.7) * 0.004;
-      p.headGroup.rotation.z = Math.sin(elapsed * 0.9) * 0.022 + sinp * 0.028 * w;
-      p.headGroup.rotation.x = Math.sin(elapsed * 1.25) * 0.014 - 0.10 * state.posterLook;
-      p.headGroup.position.y = 1.30 + Math.abs(Math.sin(state.phase)) * 0.012 * w;
+      const sinp = Math.sin(state.phase);
+      p.bob.position.y = Math.abs(Math.sin(state.phase)) * 0.062 * w + Math.sin(elapsed * 1.8) * 0.006;
+      p.sway.rotation.z = sinp * 0.045 * w - (state.vx / SPEED) * 0.045;
     }
 
     /* 포스터 하이라이트 + 호버 */
@@ -1413,7 +1242,7 @@ export function createAcademyScene(container, opts = {}) {
         posters: posterOrder.map(id => ({ id, x: posterById.get(id)?.x, stationX: posterById.get(id)?.stationX, texLoaded: posterById.get(id)?.texLoaded })),
         drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles,
         webgl: !!renderer.getContext(), gender: avatarGender, contextLostCount,
-        yaw: state.yaw, posterLook: state.posterLook, walkAmt: state.walkAmt,
+        yaw: state.yaw, posterLook: state.posterLook, walkAmt: state.walkAmt, view: avatarParts?.view || '',
       };
     },
     teleport(x) { state.x = clamp(x, X_MIN, X_MAX); state.targetX = null; state.camX = state.x; state.vx = 0; state.suppress.clear(); },
