@@ -1,5 +1,5 @@
 /* 만천초 교육시청 & 갤러리 — UI · 영상 시청 · 관리자 · Drive 연동 */
-import { createAcademyScene } from './scene3d.js?v=20261216f';
+import { createAcademyScene } from './scene3d.js?v=20261216g';
 
 const $ = (id) => document.getElementById(id);
 
@@ -210,7 +210,7 @@ function refreshScenePosters() {
     const f = videos.get(id);
     return {
       id: f.id, title: f.title, tag: f.tag, length: f.length || '',
-      poster: f.poster, watched: !!watched[f.id], hasCircular: !!f.campaignId,
+      poster: f.poster, watched: !!watched[f.id], hasCircular: !!effectiveCampaignId(f),
     };
   }));
 }
@@ -1123,6 +1123,7 @@ async function setFilmCampaign(id, campaignId) {
     if (campaignId === String(DEFAULT_CAMPAIGN[id] || '')) delete campaignOverrides[id];
     else campaignOverrides[id] = campaignId;
     persistCampaignOverrides();
+    refreshScenePosters();
     renderAdminList();
     return;
   }
@@ -1136,6 +1137,7 @@ async function setFilmCampaign(id, campaignId) {
       });
       if (!res || res.ok !== true) throw new Error(res && res.message ? res.message : '저장하지 못했어요.');
       f.campaignId = campaignId;
+      refreshScenePosters();
       renderAdminList();
     } catch (e) {
       alert('회람 연결을 저장하지 못했어요: ' + (e && e.message ? e.message : '오류')
@@ -1150,6 +1152,7 @@ async function setFilmCampaign(id, campaignId) {
     const row = await tx('readonly', (s) => s.get(id));
     if (row) { row.campaignId = campaignId; await tx('readwrite', (s) => s.put(row)); }
   } catch (e) { /* ignore */ }
+  refreshScenePosters();
   renderAdminList();
 }
 
