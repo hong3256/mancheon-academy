@@ -2067,19 +2067,20 @@ export function createAcademyScene(container, opts = {}) {
     return a > Math.PI * 0.5 && a < Math.PI * 1.5;
   }
 
-  /* 화면 기준 이동 축 — 360° 시점을 45° 경계로 네 사분면에 나눠 4방향으로 맞춥니다.
-     시점 각도 하나로 계산하므로 카메라 리그가 옆으로 틀어져 있어도 화면 안쪽으로 똑바로 걷습니다.
-       a ≈ 0    (영상 벽을 봄)     : 앞 = -Z, 오른쪽 = +X
-       a ≈ π/2  (복도 정면·LED)    : 앞 = +X, 오른쪽 = +Z
-       a ≈ π    (사진 벽을 봄)     : 앞 = +Z, 오른쪽 = -X
-       a ≈ 3π/2 (뒤돌아 입구 쪽)   : 앞 = -X, 오른쪽 = -Z   ← 입구로 똑바로 걸어 돌아옵니다 */
+  /* 화면 기준 이동 축 — 실제 카메라가 바라보는 방향(camLook - camPos)에서 계산합니다.
+     따라서 어떤 각도로 돌더라도 ▲는 항상 화면 안쪽(앞), ▼는 뒤, ◀/▶는 화면 좌/우로 움직입니다.
+     복도 축(±X)을 거의 정면으로 보고 있을 때(|fX| > 0.78)는 미세한 기울기 없이 카펫 중앙을 따라 직진합니다. */
   function screenAxes() {
-    const a = ((state.camOrbitTarget % TAU) + TAU) % TAU;
-    const q = Math.round(a / (Math.PI / 2)) % 4;   // π/4 경계에서 가까운 축으로
-    if (q === 1) return { fX: 1, fZ: 0, rX: 0, rZ: 1 };    // 복도 정면(+X)
-    if (q === 2) return { fX: 0, fZ: 1, rX: -1, rZ: 0 };   // 사진 벽(+Z)
-    if (q === 3) return { fX: -1, fZ: 0, rX: 0, rZ: -1 };  // 뒤돌아 입구(-X)
-    return { fX: 0, fZ: -1, rX: 1, rZ: 0 };                // 영상 벽(-Z)
+    const dx = camLook.x - camPos.x;
+    const dz = camLook.z - camPos.z;
+    const len = Math.hypot(dx, dz);
+    if (len < 1e-4) return { fX: 1, fZ: 0, rX: 0, rZ: 1 };
+    let fX = dx / len, fZ = dz / len;
+    if (Math.abs(fX) > 0.78) {
+      fX = fX > 0 ? 1 : -1;
+      fZ = 0;
+    }
+    return { fX, fZ, rX: -fZ, rZ: fX };
   }
 
   /* 시점 회전 — 360° 연속(2π 주기). 각도는 계속 더하고 빼도 되며, 같은 시점을 가리키는
