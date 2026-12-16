@@ -526,7 +526,7 @@ export function createAcademyScene(container, opts = {}) {
     g.strokeStyle = '#d9b56c'; g.lineWidth = 8; roundRect(g, 12, 12, 1000, 232, 20); g.stroke();
     g.fillStyle = '#f6eeda'; g.textAlign = 'center'; g.textBaseline = 'middle';
     g.font = '800 86px "Malgun Gothic","Apple SD Gothic Neo",sans-serif';
-    g.fillText('만천초 영상 교육원', 512, 106);
+    g.fillText('만천초 교육시청 & 갤러리', 512, 106);
     g.font = '700 30px "Malgun Gothic","Apple SD Gothic Neo",sans-serif';
     g.fillStyle = '#d9c79b';
     g.fillText('M A N C H E O N   V I D E O   A C A D E M Y', 512, 186);

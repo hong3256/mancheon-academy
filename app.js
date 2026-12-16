@@ -199,7 +199,7 @@ function defaultPoster(title, tag) {
   lines.slice(0, 2).forEach((ln, i) => g.fillText(ln.length > 22 ? ln.slice(0, 21) + '…' : ln, 320, 240 + i * 44));
   g.fillStyle = 'rgba(233,242,232,.75)';
   g.font = '700 18px "Malgun Gothic","Apple SD Gothic Neo",sans-serif';
-  g.fillText('만천초 영상 교육원 · Google Drive', 320, 334);
+  g.fillText('만천초 교육시청 & 갤러리 · Google Drive', 320, 334);
   return c.toDataURL('image/jpeg', 0.86);
 }
 
