@@ -39,7 +39,7 @@
  *     올리면 /exec 주소는 그대로이고 새 기능이 적용됩니다.
  */
 
-var VERSION = '1.2.0';
+var VERSION = '1.2.1';
 
 /* 사용자 드라이브의 'mancheonedu' 폴더 (기본 폴더) */
 var FOLDER_ID = '1FWaaYzI4hnHStMMnjDdHkP-5ZtaELm6k';
@@ -243,13 +243,24 @@ function isImageFile_(file) {
   return /\.(jpe?g|png|webp|gif|heic|heif)$/.test(name);
 }
 
+function photoTitleOf_(file) {
+  try {
+    var raw = String(file.getDescription() || '').trim();
+    if (raw) {
+      var j = JSON.parse(raw);
+      if (j && typeof j === 'object' && j.title) return String(j.title).trim();
+    }
+  } catch (e) { /* 무시 */ }
+  return cleanTitle_(file.getName());
+}
+
 function photoRow_(file) {
   var id = file.getId();
   var name = file.getName();
   return {
     id: 'photo:' + id,
     driveFileId: id,
-    title: cleanTitle_(name),
+    title: photoTitleOf_(file),
     fileName: name,
     mimeType: file.getMimeType(),
     createdAt: Utilities.formatDate(file.getDateCreated(), TZ, 'yyyy-MM-dd HH:mm:ss'),

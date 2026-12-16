@@ -890,9 +890,11 @@ $('photoForm').addEventListener('submit', async (e) => {
       if (!/^image\//.test(file.type || '')) { st.textContent = '이미지 파일만 올릴 수 있어요.'; continue; }
       st.textContent = `사진을 줄여 저장하는 중이에요… (${i + 1}/${files.length})`;
       const dataUrl = await downscaleImage(file);
-      const title = (files.length === 1 ? titleInput.value.trim() : '') || cleanTitleFromFile(file.name) || '사진';
+      const customTitle = files.length === 1 ? titleInput.value.trim() : '';
+      const title = customTitle || cleanTitleFromFile(file.name) || '사진';
+      const uploadName = customTitle ? (customTitle + '.jpg') : (file.name || (title + '.jpg'));
       const localId = 'photo-local:' + crypto.randomUUID();
-      const server = await uploadPhotoToServer(title, dataUrl, file.name || (title + '.jpg'));
+      const server = await uploadPhotoToServer(title, dataUrl, uploadName);
       if (server && server.driveFileId) {
         addPhoto({ id: 'photo:' + server.driveFileId, title: server.title || title, driveId: server.driveFileId, fileName: server.fileName || file.name, src: dataUrl });
         try { await txStore('readwrite', (s) => s.put({ id: 'photo:' + server.driveFileId, title: server.title || title, src: dataUrl, fileName: file.name })); } catch (e2) { /* 캐시 저장 실패 무시 */ }
