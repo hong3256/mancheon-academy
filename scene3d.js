@@ -2026,23 +2026,18 @@ export function createAcademyScene(container, opts = {}) {
     return catmullRom(at(i - 1), at(i), at(i + 1), at(i + 2), t);
   }
 
-  /* 시점 각도 θ(라디안, 2π 주기)에서의 카메라·시선 위치(아바타 기준 상대값) */
+  /* 시점 각도 θ(라디안, 2π 주기)에서의 카메라·시선 위치(아바타 기준 상대값)
+     어느 각도에서든 끊김·역회전 없이 좌우 360° 부드럽게 돌며 캐릭터를 항상 정중앙에 둡니다. */
   function orbitRigAt(theta, portrait) {
-    const table = portrait ? ORBIT_NARROW : ORBIT_WIDE;
-    const u = (((theta / TAU) % 1) + 1) % 1;
-    const phi = sampleOrbit(table.phi, u, true);
-    const rad = sampleOrbit(table.rad, u, false);
-    // 벽 쪽으로 돌아설 때는 둥근 사각 울타리 안으로 반지름을 줄여 벽을 뚫지 않는다
-    const s = Math.abs(Math.sin(phi)), c = Math.abs(Math.cos(phi));
-    const fence = Math.pow(Math.pow(s / ORBIT_A, ORBIT_N) + Math.pow(c / ORBIT_B, ORBIT_N), -1 / ORBIT_N);
-    const r = Math.min(rad, fence);
+    const rx = portrait ? 2.62 : 3.48;
+    const rz = portrait ? 2.48 : 2.55;
     return {
-      x: Math.sin(phi) * r,
-      z: Math.cos(phi) * r,
-      y: sampleOrbit(table.y, u, false),
-      lx: sampleOrbit(table.lx, u, false),
-      ly: sampleOrbit(table.ly, u, false),
-      lz: sampleOrbit(table.lz, u, false),
+      x: -Math.sin(theta) * rx,
+      z: Math.cos(theta) * rz,
+      y: 1.64,
+      lx: 0,
+      ly: 1.42,
+      lz: 0,
     };
   }
 
