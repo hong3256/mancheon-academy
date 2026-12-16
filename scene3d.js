@@ -2351,7 +2351,7 @@ export function createAcademyScene(container, opts = {}) {
     // 좌우(z) 걷기를 따라가되, 카메라가 벽을 뚫지 않도록 궤도는 벽 안쪽으로 제한한다.
     const rig = orbitRigAt(state.camOrbit, state.portrait);
     camPos.set(
-      state.camFocus + rig.x,
+      clamp(state.camFocus + rig.x, -HALF + 0.6, HALF - 0.6),   // 복도 끝 벽 안쪽
       rig.y + Math.sin(state.phase) * 0.012 * state.walkAmt,
       clamp(CZ + rig.z, CAM_Z_LIMIT[0], CAM_Z_LIMIT[1]),
     );
