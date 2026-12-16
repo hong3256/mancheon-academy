@@ -1370,11 +1370,14 @@ export function createAcademyScene(container, opts = {}) {
   /* 시점 회전 — 0(영상 벽 쪽) ~ π(반대편 사진 액자 벽 쪽) */
   function setOrbitTarget(v) {
     const prev = state.camOrbitTarget;
-    state.camOrbitTarget = clamp(v, 0, Math.PI);
-    if (Math.abs(prev - state.camOrbitTarget) > 1e-4) {
-      opts.onViewChange?.(state.camOrbitTarget > Math.PI / 2);
-    }
-    return state.camOrbitTarget;
+    const next = clamp(v, 0, Math.PI);
+    if (Math.abs(next - prev) < 1e-5) return prev;
+    state.camOrbitTarget = next;
+    // 시점이 영상 벽 ↔ 사진 벽 사이를 넘을 때만 화면(버튼)에 알린다
+    const wasGallery = prev > Math.PI / 2;
+    const isGallery = next > Math.PI / 2;
+    if (wasGallery !== isGallery) opts.onViewChange?.(isGallery);
+    return next;
   }
   function nudgeOrbit(dir) {
     const step = Math.PI / 2;
