@@ -1,0 +1,856 @@
+/* 만천초 영상 교육원 — UI · 영상 시청 · 관리자 · Drive 연동 */
+import { createAcademyScene } from './scene3d.js';
+
+const $ = (id) => document.getElementById(id);
+
+const SIGN_BASE = 'https://hong3256.github.io/mancheon-edu/';
+const ADMIN_PIN = '0629';
+
+/* Apps Script 웹앱 /exec 주소를 여기에 넣으면 Google Drive 'mancheonedu' 폴더의
+   영상들이 3D 복도에 자동으로 추가 전시됩니다. (관리자 화면에서 입력한 주소가 우선) */
+const SCRIPT_URL = '';
+const SCRIPT_URL_KEY = 'mancheon-academy-script-url';
+const PROFILE_KEY = 'mancheon-academy-profile-v1';
+const WATCHED_KEY = 'mancheon-academy-watched-v1';
+const MAX_FILMS = 12;
+
+const BASE_VIDEOS = [
+  { id: 'winter', title: '겨울철 안전보건', tag: '안전보건', src: './winter.mp4', poster: './winter.jpg', length: '1분 25초', base: true, fileName: '만천주무관_겨울철_안전보건.mp4' },
+  { id: 'committee', title: '산업안전보건위원회 결과', tag: '안전보건', src: './committee.mp4', poster: './committee.jpg', length: '1분 29초', base: true, fileName: '만천주무관_제4회_산업안전보건위원회_하준_공람안내.mp4' },
+  { id: 'budget', title: '학교회계 예산 편성 및 집행 유의사항', tag: '학교회계', src: './budget.mp4', poster: './budget.jpg', length: '1분 55초', base: true, fileName: '학교회계_예산_편성_및_집행_유의사항_차분한_나레이션.mp4' },
+];
+
+/* 기본 3편과 겹치는 Drive 파일(파일명·제목)을 걸러내기 위한 정규화 키 */
+function normKey(s) {
+  return String(s || '').toLowerCase()
+    .replace(/\.[a-z0-9]+$/, '')
+    .replace(/[\s_\-()[\]·.]+/g, '');
+}
+const BASE_KEYS = new Set();
+for (const b of BASE_VIDEOS) {
+  BASE_KEYS.add(normKey(b.fileName));
+  BASE_KEYS.add(normKey(b.title));
+}
+
+/* ───────────── 상태 ───────────── */
+const videos = new Map();
+const order = [];
+for (const b of BASE_VIDEOS) { videos.set(b.id, { ...b }); order.push(b.id); }
+
+const state = { profile: { name: '', job: '행정직', gender: '여' } };
+try {
+  const p = JSON.parse(localStorage.getItem(PROFILE_KEY) || 'null');
+  if (p && typeof p === 'object' && typeof p.name === 'string' && p.name.trim()) {
+    state.profile = { name: p.name.trim(), job: p.job || '행정직', gender: p.gender === '남' ? '남' : '여' };
+  }
+} catch (e) { /* ignore */ }
+
+let watched = {};
+try {
+  const w = JSON.parse(localStorage.getItem(WATCHED_KEY) || '{}');
+  if (w && typeof w === 'object' && !Array.isArray(w)) watched = w;
+} catch (e) { /* ignore */ }
+
+let scene = null;
+let sceneReadyResolve;
+const sceneReady = new Promise((res) => { sceneReadyResolve = res; });
+let entered = false;
+let entryOpen = false;
+let nearFilm = null;
+let adminUnlocked = false;
+let serverVideoCount = 0;
+
+let currentFilm = null;
+let lastOpenedFilm = null;
+let embedMode = false;
+let redirectTimer = null;
+let redirecting = false;
+
+/* ───────────── DOM ───────────── */
+const entryOverlay = $('entryOverlay');
+const entryForm = $('entryForm');
+const entryName = $('entryName');
+const entrySubmit = $('entrySubmit');
+const entryNote = $('entryNote');
+const entryError = $('entryError');
+const watchDialog = $('watch');
+const adminDialog = $('admin');
+const video = $('video');
+const embed = $('embed');
+const embedWrap = $('embedWrap');
+const watchSign = $('watchSign');
+const chipsEl = $('chips');
+const badge = $('badge');
+const nearTip = $('nearTip');
+
+/* ───────────── 저장 ───────────── */
+function saveProfile() {
+  try { localStorage.setItem(PROFILE_KEY, JSON.stringify(state.profile)); } catch (e) { /* ignore */ }
+}
+function persistWatched() {
+  try { localStorage.setItem(WATCHED_KEY, JSON.stringify(watched)); } catch (e) { /* ignore */ }
+}
+
+/* ───────────── 기본 포스터(Drive 영상용) ───────────── */
+function defaultPoster(title, tag) {
+  const c = document.createElement('canvas');
+  c.width = 640; c.height = 360;
+  const g = c.getContext('2d');
+  const grd = g.createLinearGradient(0, 0, 640, 360);
+  grd.addColorStop(0, '#1f4d40'); grd.addColorStop(1, '#3b7c65');
+  g.fillStyle = grd; g.fillRect(0, 0, 640, 360);
+  g.fillStyle = 'rgba(255,255,255,.06)';
+  g.beginPath(); g.arc(560, 40, 150, 0, Math.PI * 2); g.fill();
+  g.beginPath(); g.arc(70, 330, 110, 0, Math.PI * 2); g.fill();
+  g.fillStyle = 'rgba(217,181,108,.9)';
+  g.fillRect(36, 36, 8, 40);
+  g.fillStyle = '#e9f2e8';
+  g.font = '700 22px "Malgun Gothic","Apple SD Gothic Neo",sans-serif';
+  g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+  g.fillText(tag || 'Google Drive', 58, 66);
+  // play badge
+  g.fillStyle = 'rgba(255,255,255,.94)';
+  g.beginPath(); g.arc(320, 150, 42, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#1f5b48';
+  g.beginPath(); g.moveTo(307, 128); g.lineTo(345, 150); g.lineTo(307, 172); g.closePath(); g.fill();
+  // title (2 lines)
+  g.fillStyle = '#fdf9ee';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  let size = 34;
+  g.font = `800 ${size}px "Malgun Gothic","Apple SD Gothic Neo",sans-serif`;
+  const words = String(title || '교육영상').split(' ');
+  const lines = [];
+  let cur = '';
+  for (const w of words) {
+    if (g.measureText((cur ? cur + ' ' : '') + w).width > 560 && cur) { lines.push(cur); cur = w; } else cur = cur ? cur + ' ' + w : w;
+  }
+  if (cur) lines.push(cur);
+  while (lines.length > 1 && g.measureText(lines[0]).width > 560) { size -= 2; g.font = `800 ${size}px "Malgun Gothic","Apple SD Gothic Neo",sans-serif`; }
+  lines.slice(0, 2).forEach((ln, i) => g.fillText(ln.length > 22 ? ln.slice(0, 21) + '…' : ln, 320, 240 + i * 44));
+  g.fillStyle = 'rgba(233,242,232,.75)';
+  g.font = '700 18px "Malgun Gothic","Apple SD Gothic Neo",sans-serif';
+  g.fillText('만천초 영상 교육원 · Google Drive', 320, 334);
+  return c.toDataURL('image/jpeg', 0.86);
+}
+
+/* ───────────── 화면 갱신 ───────────── */
+function refreshScenePosters() {
+  if (!scene) return;
+  scene.syncPosters(order.map((id) => {
+    const f = videos.get(id);
+    return { id: f.id, title: f.title, tag: f.tag, poster: f.poster, watched: !!watched[f.id] };
+  }));
+}
+function renderChips() {
+  chipsEl.replaceChildren();
+  for (const id of order) {
+    const f = videos.get(id);
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'film-chip' + (watched[id] ? ' done' : '');
+    b.dataset.chip = id;
+    const dot = document.createElement('span');
+    dot.className = 'dot';
+    b.append(dot, document.createTextNode((watched[id] ? '✓ ' : '') + f.title));
+    b.addEventListener('click', () => openFilm(id));
+    chipsEl.append(b);
+  }
+}
+function updateBadge() {
+  const done = order.filter((id) => watched[id]).length;
+  badge.textContent = `${order.length}편 중 ${done}편 시청`;
+}
+function refreshAll() {
+  refreshScenePosters();
+  renderChips();
+  updateBadge();
+  if (adminUnlocked) renderAdminList();
+}
+function updateUserUI() {
+  const name = (state.profile.name || '').trim();
+  $('userChip').hidden = !name;
+  $('renameBtn').hidden = !name;
+  $('userNameLabel').textContent = name;
+  updateSignShortcut();
+}
+function updateSignShortcut() {
+  const name = (state.profile.name || '').trim();
+  $('signShortcut').href = SIGN_BASE + (name ? '?name=' + encodeURIComponent(name) : '');
+}
+function updateNearHint() {
+  if (!nearFilm || !entered || watchDialog.open || adminDialog.open || entryOpen) { nearTip.hidden = true; return; }
+  const f = videos.get(nearFilm);
+  if (!f) { nearTip.hidden = true; return; }
+  nearTip.hidden = false;
+  nearTip.textContent = '🎬 ' + f.title + ' — 포스터를 클릭하거나 Enter를 눌러 시청';
+}
+
+/* ───────────── 입장 / 이름 ───────────── */
+function setOption(containerId, attr, value) {
+  document.querySelectorAll(`#${containerId} button`).forEach((b) => {
+    b.setAttribute('aria-pressed', String(b.getAttribute(attr) === value));
+  });
+}
+function selectedOption(containerId, attr) {
+  const b = document.querySelector(`#${containerId} button[aria-pressed="true"]`);
+  return b ? b.getAttribute(attr) : '';
+}
+function openEntry(edit) {
+  entryOpen = true;
+  entryName.value = state.profile.name || '';
+  setOption('jobChips', 'data-job', state.profile.job || '행정직');
+  setOption('genderChips', 'data-gender', state.profile.gender || '여');
+  entryError.hidden = true;
+  entrySubmit.textContent = edit ? '적용하고 입장하기' : '교육원 입장하기 →';
+  entryOverlay.hidden = false;
+  if (scene) scene.setHold(0);
+  setTimeout(() => { entryName.focus(); entryName.select(); }, 60);
+  updateNearHint();
+}
+document.querySelectorAll('#jobChips button').forEach((b) => b.addEventListener('click', () => setOption('jobChips', 'data-job', b.dataset.job)));
+document.querySelectorAll('#genderChips button').forEach((b) => b.addEventListener('click', () => setOption('genderChips', 'data-gender', b.dataset.gender)));
+$('renameBtn').addEventListener('click', () => openEntry(true));
+
+entryForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const name = entryName.value.trim().replace(/\s+/g, ' ').slice(0, 12);
+  if (!name) {
+    entryError.hidden = false;
+    entryName.focus();
+    return;
+  }
+  entryError.hidden = true;
+  state.profile = {
+    name,
+    job: selectedOption('jobChips', 'data-job') || '행정직',
+    gender: selectedOption('genderChips', 'data-gender') || '여',
+  };
+  saveProfile();
+  entryOpen = false;
+  entered = true;
+  entryOverlay.hidden = true;
+  await sceneReady;
+  if (scene) scene.setProfile(state.profile);
+  updateUserUI();
+  updateNearHint();
+});
+
+/* ───────────── 영상 시청 ───────────── */
+function driveStreamUrl(id) {
+  return 'https://drive.google.com/uc?export=download&id=' + encodeURIComponent(id);
+}
+
+let coverage = new Set();
+let coverageStart = null;
+let prevTime = 0;
+let prevWall = 0;
+
+function updateProgressBar() {
+  const fill = $('progressFill');
+  if (!fill) return;
+  let pct = 0;
+  if (embedMode) pct = 100;
+  else if (Number.isFinite(video.duration) && video.duration > 0) {
+    pct = Math.min(100, Math.round((coverage.size / video.duration) * 100));
+  }
+  fill.style.width = pct + '%';
+}
+
+function trackCoverage() {
+  if (!currentFilm || video.seeking || !Number.isFinite(video.duration) || (video.paused && !video.ended)) return;
+  const now = video.currentTime, wall = performance.now();
+  if (prevWall && now >= prevTime && now - prevTime <= Math.max(0.75, ((wall - prevWall) / 1000) * video.playbackRate + 0.35)) {
+    if (coverageStart === null) coverageStart = prevTime;
+    for (let i = Math.ceil(coverageStart); i + 1 <= now; i++) coverage.add(i);
+    if (coverageStart < 1 && now >= 1) coverage.add(0);
+    coverageStart = Math.max(coverageStart, Math.floor(now));
+  } else {
+    coverageStart = now;
+  }
+  prevTime = now; prevWall = wall;
+  updateProgressBar();
+}
+video.addEventListener('timeupdate', trackCoverage);
+video.addEventListener('seeking', () => { coverageStart = null; prevWall = 0; });
+video.addEventListener('play', () => { prevTime = video.currentTime; prevWall = performance.now(); coverageStart = prevTime; });
+video.addEventListener('pause', () => { prevWall = 0; });
+
+video.addEventListener('error', () => {
+  if (!currentFilm) return;
+  const f = videos.get(currentFilm);
+  if (f && f.driveId && !embedMode) { toEmbed(f); return; }
+  $('watchStatus').textContent = '영상을 불러오지 못했어요. 잠시 후 다시 눌러 주세요.';
+});
+
+video.addEventListener('ended', () => {
+  trackCoverage();
+  if (!currentFilm) return;
+  const f = videos.get(currentFilm);
+  const d = video.duration;
+  const enough = Number.isFinite(d) && d > 0 && coverage.size >= Math.floor(d * 0.95);
+  if (enough || watched[currentFilm]) completeWatch(currentFilm);
+  else $('watchStatus').textContent = '건너뛴 부분이 있어 시청 완료로 기록되지 않았어요. 처음부터 끝까지 재생해 주세요.';
+});
+
+function completeWatch(id) {
+  if (!id) return;
+  watched[id] = true;
+  persistWatched();
+  updateBadge();
+  renderChips();
+  if (scene) scene.setWatched(id, true);
+  if (adminUnlocked) renderAdminList();
+  const card = $('watchCard');
+  card.classList.add('complete');
+  $('watchStatus').textContent = '시청 완료! 만천초 회람서명 화면으로 이동합니다…';
+  watchSign.hidden = false;
+  watchSign.disabled = false;
+  watchSign.textContent = '✍️ 만천초 회람서명 하러 가기';
+  updateProgressBar();
+  clearTimeout(redirectTimer);
+  redirectTimer = setTimeout(goSign, 1500);
+}
+
+function goSign() {
+  if (redirecting) return;
+  redirecting = true;
+  const name = (state.profile.name || '').trim();
+  window.location.href = SIGN_BASE + '?name=' + encodeURIComponent(name);
+}
+window.addEventListener('pageshow', (e) => { if (e.persisted) redirecting = false; });
+
+function toEmbed(film) {
+  embedMode = true;
+  video.pause();
+  video.removeAttribute('src');
+  try { video.load(); } catch (e) { /* ignore */ }
+  video.hidden = true;
+  embedWrap.hidden = false;
+  embed.src = 'https://drive.google.com/file/d/' + encodeURIComponent(film.driveId) + '/preview';
+  $('watchStatus').textContent = 'Google Drive 플레이어로 재생합니다. 시청을 마치면 아래 버튼을 눌러 서명해 주세요.';
+  watchSign.hidden = false;
+  watchSign.disabled = false;
+  watchSign.textContent = '✍️ 시청 완료 · 만천초 회람서명 하러 가기';
+  updateProgressBar();
+}
+
+function openFilm(id) {
+  const film = videos.get(id);
+  if (!film) return;
+  if (watchDialog.open) return;
+  currentFilm = id;
+  lastOpenedFilm = id;
+  nearFilm = nearFilm === id ? id : nearFilm;
+  if (scene) scene.setHold(0);
+  clearTimeout(redirectTimer); redirectTimer = null;
+  coverage = new Set(); coverageStart = null; prevTime = 0; prevWall = 0;
+  embedMode = false;
+
+  $('watchTag').textContent = film.tag || '교육영상';
+  $('filmTitle').textContent = film.title;
+  $('watchMeta').textContent = [film.length, film.driveId ? 'Google Drive 영상' : ''].filter(Boolean).join(' · ');
+  $('watchCard').classList.remove('complete');
+  watchSign.hidden = true;
+  watchSign.disabled = false;
+  watchSign.textContent = '✍️ 만천초 회람서명 하러 가기';
+  embedWrap.hidden = true;
+  embed.removeAttribute('src');
+  video.hidden = false;
+  $('progressFill').style.width = '0%';
+  $('watchStatus').textContent = watched[film.id]
+    ? '이미 시청을 마친 영상입니다. 끝까지 재생하면 만천초 회람서명 화면으로 이동합니다.'
+    : '끝까지 재생하면 시청 완료로 기록되고 만천초 회람서명 화면으로 이동합니다.';
+
+  const src = film.src || (film.driveId ? driveStreamUrl(film.driveId) : '');
+  if (!src) { $('watchStatus').textContent = '영상 주소를 찾지 못했어요.'; return; }
+  video.src = src;
+  if (film.poster) video.poster = film.poster; else video.removeAttribute('poster');
+
+  nearTip.hidden = true;
+  if (!watchDialog.open) watchDialog.showModal();
+  video.play().catch(() => { /* 자동재생이 막히면 사용자가 재생 버튼을 누름 */ });
+}
+
+watchSign.addEventListener('click', () => {
+  if (embedMode && currentFilm) {
+    watched[currentFilm] = true;
+    persistWatched();
+    updateBadge();
+    renderChips();
+    if (scene) scene.setWatched(currentFilm, true);
+  }
+  goSign();
+});
+
+watchDialog.addEventListener('close', () => {
+  clearTimeout(redirectTimer); redirectTimer = null;
+  const closedFilm = lastOpenedFilm;
+  currentFilm = null;
+  embedMode = false;
+  try { video.pause(); } catch (e) { /* ignore */ }
+  video.removeAttribute('src');
+  try { video.load(); } catch (e) { /* ignore */ }
+  embedWrap.hidden = true;
+  embed.removeAttribute('src');
+  $('watchCard').classList.remove('complete');
+  if (scene && closedFilm) scene.suppressNear(closedFilm);
+  setTimeout(updateNearHint, 0);
+});
+
+document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', () => {
+  const d = document.getElementById(b.dataset.close);
+  if (d && d.open) d.close();
+}));
+
+/* ───────────── 이동 입력 ───────────── */
+const MOVE_KEYS = {
+  ArrowRight: 1, ArrowUp: 1, d: 1, D: 1, w: 1, W: 1,
+  ArrowLeft: -1, ArrowDown: -1, a: -1, A: -1, s: -1, S: -1,
+};
+function inputBlocked(e) {
+  if (!entered || entryOpen || watchDialog.open || adminDialog.open) return true;
+  const t = e && e.target;
+  if (t && ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName)) return true;
+  return false;
+}
+window.addEventListener('keydown', (e) => {
+  if (inputBlocked(e)) return;
+  if (e.key === 'Enter') {
+    if (nearFilm) { e.preventDefault(); if (scene) scene.setHold(0); openFilm(nearFilm); }
+    return;
+  }
+  const dir = MOVE_KEYS[e.key];
+  if (dir) { e.preventDefault(); if (scene) scene.setHold(dir); }
+});
+window.addEventListener('keyup', (e) => {
+  const dir = MOVE_KEYS[e.key];
+  if (dir && scene) scene.setHold(0);
+});
+window.addEventListener('blur', () => { if (scene) scene.setHold(0); });
+
+document.querySelectorAll('#dpad [data-dir]').forEach((btn) => {
+  const dir = Number(btn.dataset.dir);
+  btn.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    try { btn.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    if (scene) scene.setHold(dir);
+  });
+  const release = () => { if (scene) scene.setHold(0); };
+  btn.addEventListener('pointerup', release);
+  btn.addEventListener('pointercancel', release);
+  btn.addEventListener('lostpointercapture', release);
+  btn.addEventListener('contextmenu', (e) => e.preventDefault());
+  // 키보드 접근성: Enter/Space 로 눌렀을 때 한 걸음 이동
+  btn.addEventListener('click', (e) => {
+    if (e.detail === 0 && scene) scene.walkToX(scene.getDebug().x + dir * 2.2);
+  });
+});
+
+/* ───────────── 3D 씬 부팅 ───────────── */
+function showSceneError(err) {
+  const el = $('loading');
+  el.hidden = false;
+  el.classList.remove('fade-out');
+  el.classList.add('error');
+  $('loadingText').textContent = '3D 교육원을 불러오지 못했어요. 인터넷 연결을 확인한 뒤 새로고침해 주세요.' + (err && err.message ? ' (' + err.message + ')' : '');
+}
+
+async function bootScene() {
+  try {
+    scene = createAcademyScene($('scene'), {
+      onOpenFilm: (id) => openFilm(id),
+      onNearPoster: (id) => { nearFilm = id; updateNearHint(); },
+      onWalkToFilm: () => { if (nearFilm) { nearFilm = null; updateNearHint(); } },
+      isBlocked: () => watchDialog.open || adminDialog.open || !entered || entryOpen,
+    });
+    window.__academy = scene;
+    if (state.profile.name) scene.setProfile(state.profile);
+    refreshScenePosters();
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    await new Promise((r) => setTimeout(r, 350));
+    const el = $('loading');
+    el.classList.add('fade-out');
+    setTimeout(() => { el.hidden = true; }, 500);
+  } catch (err) {
+    console.error('[mancheon-academy] scene init failed', err);
+    showSceneError(err);
+  } finally {
+    entrySubmit.disabled = false;
+    if (!$('loading').classList.contains('error')) entryNote.textContent = '이름을 입력하고 입장해 주세요.';
+    sceneReadyResolve();
+  }
+}
+
+/* ───────────── Google Drive · Apps Script 연동 ───────────── */
+function scriptUrl() {
+  try { return String(localStorage.getItem(SCRIPT_URL_KEY) || SCRIPT_URL || '').trim(); } catch (e) { return SCRIPT_URL || ''; }
+}
+function setServer(t) { $('serverState').textContent = t; }
+function updateUploadHelp() {
+  const connected = !!scriptUrl();
+  $('uploadHelp').textContent = connected
+    ? "Google Drive 'mancheonedu' 폴더에 업로드되고 복도에 포스터가 걸리며, 모든 교직원 화면에 표시됩니다."
+    : "Apps Script URL이 아직 연결되지 않아, 지금 추가하는 영상은 이 기기(브라우저)에만 저장됩니다.";
+}
+
+function fetchJson(url, opt) {
+  const ctrl = ('AbortController' in window) ? new AbortController() : null;
+  const timer = setTimeout(() => { if (ctrl) ctrl.abort(); }, 40000);
+  const options = Object.assign({ cache: 'no-store' }, opt || {});
+  if (ctrl) options.signal = ctrl.signal;
+  return fetch(url, options)
+    .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+    .then((txt) => { clearTimeout(timer); try { return JSON.parse(txt); } catch (e) { throw new Error('서버 응답을 읽지 못했어요.'); } },
+      (e) => { clearTimeout(timer); throw e; });
+}
+
+function cleanTitleFromFile(fileName) {
+  return String(fileName || '').replace(/\.[A-Za-z0-9]+$/, '').replace(/_+/g, ' ').replace(/\s+/g, ' ').trim() || '추가 교육영상';
+}
+
+/** Drive 목록의 한 영상을 복도에 추가. 반환: 'added' | 'dup' | 'exists' | 'full' | 'skip' */
+function addRemoteVideo(v) {
+  if (!v) return 'skip';
+  const driveId = v.driveFileId || v.id;
+  if (!driveId) return 'skip';
+  const fileName = v.fileName || v.name || '';
+  const title = (v.title || cleanTitleFromFile(fileName) || '추가 교육영상').trim();
+  const id = 'drive:' + driveId;
+  if (videos.has(id)) return 'exists';
+  // 기본 내장 3편과 파일명 또는 제목이 같으면 중복으로 제외
+  if (BASE_KEYS.has(normKey(fileName)) || BASE_KEYS.has(normKey(title))) return 'dup';
+  // 이미 같은 제목의 영상이 있으면 중복 제외
+  for (const f of videos.values()) if (normKey(f.title) === normKey(title)) return 'dup';
+  if (order.length >= MAX_FILMS) return 'full';
+  const poster = v.posterDataUrl || defaultPoster(title, v.category || 'Google Drive');
+  videos.set(id, {
+    id, title, tag: v.category || 'Google Drive', src: '', poster,
+    length: v.durationLabel || '', driveId,
+    driveUrl: 'https://drive.google.com/file/d/' + driveId + '/view',
+    fileName, remote: true,
+  });
+  order.push(id);
+  refreshAll();
+  return 'added';
+}
+
+async function loadServerList(quiet) {
+  const url = scriptUrl();
+  if (!url) {
+    serverVideoCount = 0;
+    setServer("Apps Script URL이 아직 연결되지 않았습니다. 연결하면 Google Drive 'mancheonedu' 폴더의 영상이 복도에 자동으로 전시됩니다. (연결 전에는 기본 영상 3편만 표시)");
+    updateUploadHelp();
+    return;
+  }
+  if (!quiet) setServer("Google Drive 'mancheonedu' 폴더의 영상 목록을 불러오는 중이에요…");
+  try {
+    const res = await fetchJson(url + (url.includes('?') ? '&' : '?') + 'action=list');
+    if (!res || res.ok !== true) throw new Error(res && res.message ? res.message : '목록을 불러오지 못했어요.');
+    const list = Array.isArray(res.videos) ? res.videos : [];
+    let added = 0, dup = 0;
+    for (const v of list) {
+      const r = addRemoteVideo(v);
+      if (r === 'added') added++;
+      else if (r === 'dup') dup++;
+    }
+    serverVideoCount = list.length;
+    setServer(`서버 연결됨 · Drive 영상 ${list.length}편 확인` +
+      (added ? ` · 새로 전시한 영상 ${added}편` : '') +
+      (dup ? ` · 기본 3편과 겹쳐 제외 ${dup}편` : ''));
+    updateUploadHelp();
+    refreshAll();
+  } catch (e) {
+    serverVideoCount = 0;
+    setServer('서버에 연결하지 못했어요 (' + (e && e.message ? e.message : '오류') + '). 기본 영상만 표시합니다. 주소를 다시 확인해 주세요.');
+  }
+}
+
+/* ───────────── 로컬(IndexedDB) 추가 영상 ───────────── */
+const mediaDB = new Promise((resolve, reject) => {
+  try {
+    const r = indexedDB.open('mancheon-academy-videos', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('videos', { keyPath: 'id' });
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  } catch (e) { reject(e); }
+});
+mediaDB.catch(() => {});
+async function tx(mode, fn) {
+  const db = await mediaDB;
+  return new Promise((resolve, reject) => {
+    const t = db.transaction('videos', mode);
+    const q = fn(t.objectStore('videos'));
+    t.oncomplete = () => resolve(q ? q.result : undefined);
+    t.onerror = () => reject(t.error);
+    t.onabort = () => reject(t.error);
+  });
+}
+
+function addLocalFilm(row) {
+  if (!row || !row.id || videos.has(row.id)) return;
+  if (order.length >= MAX_FILMS) return;
+  const src = URL.createObjectURL(row.data);
+  videos.set(row.id, {
+    id: row.id, title: row.title || '추가 교육영상', tag: row.tag || '추가 교육영상',
+    src, poster: row.poster || defaultPoster(row.title, row.tag), length: row.length || '',
+    local: true, fileName: row.fileName || '',
+  });
+  order.push(row.id);
+}
+
+function addAndRefreshLocal(row) {
+  addLocalFilm(row);
+  refreshAll();
+}
+
+async function loadLocalVideos() {
+  try {
+    const rows = await tx('readonly', (s) => s.getAll());
+    if (Array.isArray(rows) && rows.length) {
+      rows.forEach(addLocalFilm);
+      refreshAll();
+    }
+  } catch (e) { /* IndexedDB 사용 불가 시 무시 */ }
+}
+
+/* 썸네일 · 파일 읽기 */
+function thumbnail(file) {
+  return new Promise((resolve, reject) => {
+    const v = document.createElement('video');
+    const u = URL.createObjectURL(file);
+    let done = false;
+    const limit = setTimeout(() => end(null), 8000);
+    function end(result) {
+      if (done) return;
+      done = true;
+      clearTimeout(limit);
+      URL.revokeObjectURL(u);
+      if (result) resolve(result); else reject(new Error('영상에서 화면을 읽지 못했어요.'));
+    }
+    v.muted = true; v.preload = 'auto'; v.playsInline = true;
+    v.onloadedmetadata = () => {
+      if (!Number.isFinite(v.duration) || v.duration < 1) { end(null); return; }
+      v.currentTime = Math.min(2, v.duration / 3);
+    };
+    v.onseeked = () => {
+      try {
+        const c = document.createElement('canvas');
+        c.width = 640; c.height = 360;
+        const g = c.getContext('2d');
+        g.fillStyle = '#1f4d40'; g.fillRect(0, 0, 640, 360);
+        const f = Math.max(640 / v.videoWidth, 360 / v.videoHeight);
+        const w = v.videoWidth * f, h = v.videoHeight * f;
+        g.drawImage(v, (640 - w) / 2, (360 - h) / 2, w, h);
+        const seconds = Math.round(v.duration);
+        end([c.toDataURL('image/jpeg', 0.85), Math.floor(seconds / 60) + '분 ' + (seconds % 60) + '초']);
+      } catch (err) { end(null); }
+    };
+    v.onerror = () => end(null);
+    v.src = u;
+  });
+}
+function fileToBase64(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => { const s = String(r.result || ''); resolve(s.slice(s.indexOf(',') + 1)); };
+    r.onerror = () => reject(r.error || new Error('파일을 읽지 못했어요.'));
+    r.readAsDataURL(file);
+  });
+}
+
+/* ───────────── 관리자 ───────────── */
+$('adminBtn').addEventListener('click', () => {
+  $('adminPin').value = '';
+  $('adminError').hidden = true;
+  lockAdmin();
+  adminDialog.showModal();
+  setTimeout(() => $('adminPin').focus(), 60);
+  if (scene) scene.setHold(0);
+});
+
+function lockAdmin() {
+  adminUnlocked = false;
+  $('adminLogin').hidden = false;
+  $('adminPanel').hidden = true;
+}
+function unlockAdmin() {
+  adminUnlocked = true;
+  $('adminLogin').hidden = true;
+  $('adminPanel').hidden = false;
+  $('scriptUrlInput').value = scriptUrl();
+  renderAdminList();
+  updateUploadHelp();
+  loadServerList(true);
+}
+$('adminLogin').addEventListener('submit', (e) => {
+  e.preventDefault();
+  if ($('adminPin').value.trim() === ADMIN_PIN) {
+    $('adminError').hidden = true;
+    unlockAdmin();
+  } else {
+    $('adminError').hidden = false;
+    $('adminPin').value = '';
+    $('adminPin').focus();
+  }
+});
+adminDialog.addEventListener('close', () => {
+  lockAdmin();
+  $('adminPin').value = '';
+  $('adminError').hidden = true;
+});
+
+$('saveScriptUrl').addEventListener('click', async () => {
+  const v = $('scriptUrlInput').value.trim();
+  try { if (v) localStorage.setItem(SCRIPT_URL_KEY, v); else localStorage.removeItem(SCRIPT_URL_KEY); } catch (e) { /* ignore */ }
+  updateUploadHelp();
+  if (v) {
+    setServer("저장했어요. Google Drive 'mancheonedu' 폴더의 영상을 불러오는 중이에요…");
+    await loadServerList();
+  } else {
+    setServer('주소를 비웠어요. 기본 영상만 표시합니다.');
+  }
+});
+$('reloadList').addEventListener('click', () => loadServerList());
+
+function renderAdminList() {
+  const ul = $('adminList');
+  if (!ul) return;
+  ul.replaceChildren();
+  for (const id of order) {
+    const f = videos.get(id);
+    const li = document.createElement('li');
+    const info = document.createElement('span');
+    const b = document.createElement('b'); b.textContent = f.title;
+    const sm = document.createElement('small');
+    sm.textContent = [f.tag, f.length, f.base ? '기본 내장' : f.remote ? 'Google Drive' : '이 기기 저장'].filter(Boolean).join(' · ');
+    info.append(b, sm);
+    li.append(info);
+    if (f.base) {
+      const em = document.createElement('em'); em.textContent = '기본'; li.append(em);
+    } else {
+      const em = document.createElement('em'); em.textContent = f.remote ? 'Drive' : '이 기기'; li.append(em);
+      const del = document.createElement('button');
+      del.type = 'button'; del.className = 'danger'; del.textContent = '삭제';
+      del.addEventListener('click', () => removeFilm(id));
+      li.append(del);
+    }
+    ul.append(li);
+  }
+}
+
+function dropFilm(id) {
+  const f = videos.get(id);
+  if (!f) return;
+  if (f.local && f.src && f.src.startsWith('blob:')) { try { URL.revokeObjectURL(f.src); } catch (e) { /* ignore */ } }
+  videos.delete(id);
+  const i = order.indexOf(id);
+  if (i >= 0) order.splice(i, 1);
+  if (watched[id]) { delete watched[id]; persistWatched(); }
+  if (nearFilm === id) nearFilm = null;
+  refreshAll();
+  updateNearHint();
+}
+
+async function removeFilm(id) {
+  const f = videos.get(id);
+  if (!f || f.base) return;
+  if (!confirm('「' + f.title + '」 포스터를 삭제할까요?')) return;
+  if (f.remote) {
+    const url = scriptUrl();
+    if (!url) { alert('서버 주소가 없어 Drive 영상을 삭제하지 못했어요.'); return; }
+    try {
+      const res = await fetchJson(url, {
+        method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action: 'adminDelete', pin: ADMIN_PIN, id: f.driveId || id }),
+      });
+      if (!res || res.ok !== true) throw new Error(res && res.message ? res.message : '삭제하지 못했어요.');
+    } catch (e) {
+      alert('Drive 영상을 삭제하지 못했어요: ' + (e && e.message ? e.message : '오류'));
+      return;
+    }
+  } else {
+    try { await tx('readwrite', (s) => s.delete(id)); } catch (e) { /* ignore */ }
+  }
+  dropFilm(id);
+}
+
+$('mediaFile').addEventListener('change', () => {
+  const f = $('mediaFile').files[0];
+  if (f) {
+    $('mediaTitle').value = cleanTitleFromFile(f.name).slice(0, 42);
+    if (!$('mediaTag').value.trim()) $('mediaTag').value = '추가 교육영상';
+  }
+});
+
+$('uploadForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const file = $('mediaFile').files[0];
+  const title = $('mediaTitle').value.trim();
+  const tag = $('mediaTag').value.trim() || '추가 교육영상';
+  const st = $('uploadStatus');
+  const button = $('submitMedia');
+  if (!file || !title) { st.textContent = '영상 파일과 포스터 제목을 모두 입력해 주세요.'; return; }
+  if (order.length >= MAX_FILMS) { st.textContent = `영상은 모두 ${MAX_FILMS}편까지 전시할 수 있어요.`; return; }
+  if (!/\.(mp4|webm)$/i.test(file.name)) { st.textContent = 'MP4 또는 WebM 영상을 선택해 주세요.'; return; }
+  if (file.size > 25 * 1024 * 1024) { st.textContent = '영상이 ' + (file.size / 1048576).toFixed(1) + 'MB예요. 25MB 이하로 줄여 올려 주세요.'; return; }
+  button.disabled = true;
+  const url = scriptUrl();
+  try {
+    st.textContent = '영상 화면을 뽑는 중이에요…';
+    const [poster, length] = await thumbnail(file);
+    if (url) {
+      st.textContent = "Google Drive 'mancheonedu' 폴더로 올리는 중이에요… (영상이 크면 1분 정도 걸려요)";
+      const base64 = await fileToBase64(file);
+      const res = await fetchJson(url, {
+        method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'adminUpload', pin: ADMIN_PIN, title, category: tag, durationLabel: length,
+          mimeType: file.type || 'video/mp4', fileName: file.name, posterDataUrl: poster, videoBase64: base64,
+        }),
+      });
+      if (!res || res.ok !== true) throw new Error(res && res.message ? res.message : '업로드하지 못했어요.');
+      const v = res.video || { id: res.id, driveFileId: res.driveFileId, title, category: tag, durationLabel: length, posterDataUrl: poster, fileName: file.name };
+      const r = addRemoteVideo(v);
+      if (r === 'added' || r === 'exists') {
+        st.textContent = "Google Drive 'mancheonedu' 폴더에 올리고 복도에 포스터를 걸었어요. 모든 교직원 화면에도 표시됩니다.";
+      } else {
+        st.textContent = 'Google Drive에는 올라갔지만 이미 같은 영상이 전시 중이라 새로 추가하지 않았어요.';
+      }
+      refreshAll();
+    } else {
+      const row = { id: 'local:' + crypto.randomUUID(), title, tag, length, poster, data: file, fileName: file.name };
+      await tx('readwrite', (s) => s.add(row));
+      addAndRefreshLocal(row);
+      st.textContent = '이 기기(브라우저)에만 저장했어요. Apps Script URL을 연결하면 Google Drive ‘mancheonedu’ 폴더에 올라가 모든 교직원 화면에 보입니다.';
+    }
+    $('uploadForm').reset();
+    $('mediaTag').value = '추가 교육영상';
+  } catch (err) {
+    st.textContent = err && err.message && err.message.includes('영상에서') ? err.message : '올리지 못했어요: ' + (err && err.message ? err.message : '오류');
+  } finally {
+    button.disabled = false;
+    if (adminUnlocked) { updateUploadHelp(); }
+  }
+});
+
+/* ───────────── 초기화 ───────────── */
+updateUserUI();
+if (state.profile.name) {
+  entered = true;
+  $('entryOverlay').hidden = true;
+} else {
+  openEntry(false);
+}
+bootScene();
+renderChips();
+updateBadge();
+loadLocalVideos();
+loadServerList(true);
+
+window.__academyApp = {
+  getState: () => ({
+    profile: { ...state.profile }, entered, nearFilm, order: [...order],
+    watched: { ...watched }, scriptUrl: scriptUrl(), serverVideoCount,
+  }),
+  openFilm,
+};

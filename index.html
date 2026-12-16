@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>만천초 영상 교육원</title>
+<meta name="description" content="만천초 영상 교육원 — 3D 가상 교육원 복도를 걸으며 교육영상을 시청하고 만천초 회람서명으로 이어지는 공간">
+<link rel="icon" href="./logo.png">
+<link rel="stylesheet" href="./style.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="app">
+  <header class="topbar">
+    <div class="brand">
+      <img src="./logo.png" alt="만천초 로고">
+      <div class="brand-text">
+        <strong>만천초 영상 교육원</strong>
+        <span>MANCHEON VIDEO ACADEMY</span>
+      </div>
+    </div>
+    <div class="top-actions">
+      <span class="user-chip" id="userChip" hidden><span class="user-dot"></span><b id="userNameLabel"></b><span class="user-nim"> 님</span></span>
+      <button id="renameBtn" type="button" class="ghost-btn" hidden>이름 바꾸기</button>
+      <button id="adminBtn" type="button" class="ghost-btn">🔐 관리자</button>
+    </div>
+  </header>
+
+  <main id="stage">
+    <div id="scene" role="img" aria-label="만천초 영상 교육원 3D 가상 복도"></div>
+
+    <div id="loading" role="status" aria-live="polite">
+      <div class="loader"></div>
+      <p id="loadingText">3D 교육원을 불러오는 중이에요…</p>
+    </div>
+
+    <div class="hud">
+      <span id="badge" class="pill pill-dark">3편 중 0편 시청</span>
+      <span class="pill pill-glass desktop-only">교육동 1층 · 영상 갤러리</span>
+    </div>
+
+    <p class="hint pill pill-glass" id="hint">
+      <span class="desktop-only">방향키 · WASD 로 걷고, 포스터나 바닥을 클릭해도 돼요. 포스터에 다가가면 영상이 열려요.</span>
+      <span class="mobile-only">아래 버튼으로 걷고, 포스터를 눌러 보세요.</span>
+    </p>
+
+    <div class="near-tip" id="nearTip" hidden role="status"></div>
+
+    <div class="dpad" id="dpad" aria-label="이동 버튼">
+      <button type="button" class="dpad-btn up" data-dir="1" aria-label="앞으로 걷기">▲</button>
+      <button type="button" class="dpad-btn left" data-dir="-1" aria-label="뒤로 걷기">◀</button>
+      <button type="button" class="dpad-btn right" data-dir="1" aria-label="앞으로 걷기">▶</button>
+      <button type="button" class="dpad-btn down" data-dir="-1" aria-label="뒤로 걷기">▼</button>
+      <span class="dpad-center" aria-hidden="true"></span>
+    </div>
+
+    <div class="chips-bar">
+      <span class="chips-label">포스터 바로 보기</span>
+      <div class="chips" id="chips" role="group" aria-label="교육영상 포스터 바로 보기"></div>
+    </div>
+  </main>
+</div>
+
+<!-- 이름 입력 / 이름 바꾸기 -->
+<div id="entryOverlay" class="entry-overlay" role="dialog" aria-modal="true" aria-labelledby="entryTitle" hidden>
+  <form id="entryForm" class="entry-card" novalidate>
+    <div class="entry-emblem">
+      <img src="./logo.png" alt="">
+      <div>
+        <span class="eyebrow">MANCHEON VIDEO ACADEMY</span>
+        <h1 id="entryTitle">만천초 영상 교육원</h1>
+      </div>
+    </div>
+    <p class="entry-lead">3D 가상 교육원 복도를 걸으며 교육영상을 만나 보세요.<br>이름을 입력하면 바로 입장합니다.</p>
+
+    <label class="field">
+      <span>이름 <em>(필수)</em></span>
+      <input id="entryName" name="name" type="text" maxlength="12" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="예: 이진홍">
+    </label>
+    <p id="entryError" class="error" role="alert" hidden>이름을 입력해 주세요.</p>
+
+    <div class="opt-grid">
+      <div class="opt-group">
+        <span class="opt-label">직군 <small>(선택)</small></span>
+        <div class="opt-chips" id="jobChips" role="group" aria-label="직군 선택">
+          <button type="button" data-job="교원">교원</button>
+          <button type="button" data-job="행정직">행정직</button>
+          <button type="button" data-job="교육공무직">교육공무직</button>
+          <button type="button" data-job="기타">기타</button>
+        </div>
+      </div>
+      <div class="opt-group">
+        <span class="opt-label">성별 <small>(선택)</small></span>
+        <div class="opt-chips" id="genderChips" role="group" aria-label="성별 선택">
+          <button type="button" data-gender="여">👩 여</button>
+          <button type="button" data-gender="남">👨 남</button>
+        </div>
+      </div>
+    </div>
+
+    <button id="entrySubmit" class="primary entry-submit" type="submit" disabled>교육원 입장하기 →</button>
+    <p class="entry-note" id="entryNote">3D 공간을 준비하고 있어요…</p>
+  </form>
+</div>
+
+<!-- 영상 시청 -->
+<dialog id="watch" class="watch-dialog" aria-labelledby="filmTitle">
+  <div class="watch-card" id="watchCard">
+    <button class="close-btn" data-close="watch" type="button" aria-label="닫기">✕</button>
+    <div class="watch-head">
+      <span class="tag" id="watchTag"></span>
+      <h2 id="filmTitle"></h2>
+      <p id="watchMeta" class="watch-meta"></p>
+    </div>
+    <div class="video-wrap">
+      <video id="video" controls playsinline preload="metadata"></video>
+      <div id="embedWrap" hidden>
+        <iframe id="embed" title="Google Drive 영상" allow="autoplay; fullscreen"></iframe>
+      </div>
+    </div>
+    <div class="watch-progress" aria-hidden="true"><div id="progressFill"></div></div>
+    <p id="watchStatus" role="status"></p>
+    <div class="watch-actions">
+      <button class="primary sign-btn" id="watchSign" type="button" hidden>✍️ 만천초 회람서명 하러 가기</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- 관리자 -->
+<dialog id="admin" class="admin-dialog" aria-labelledby="adminTitle">
+  <div class="admin-card">
+    <button class="close-btn" data-close="admin" type="button" aria-label="닫기">✕</button>
+    <h2 id="adminTitle">🔐 관리자</h2>
+    <form id="adminLogin" novalidate>
+      <p class="muted">구글 로그인 없이 관리자 비밀번호로 열립니다.</p>
+      <label class="field">비밀번호
+        <input id="adminPin" type="password" inputmode="numeric" autocomplete="off" placeholder="관리자 비밀번호">
+      </label>
+      <p id="adminError" class="error" role="alert" hidden>비밀번호가 맞지 않습니다. 다시 입력해 주세요.</p>
+      <div class="tools"><button class="primary" type="submit">들어가기</button></div>
+    </form>
+
+    <div id="adminPanel" hidden>
+      <section class="server-box">
+        <h3>Google Drive 연동</h3>
+        <p id="serverState" class="muted" role="status">Apps Script 주소를 확인하고 있어요…</p>
+        <p class="muted small">구글 드라이브 <b>mancheonedu</b> 폴더에 영상을 올려 두면, Apps Script 주소를 연결했을 때 복도에 자동으로 전시됩니다. 기본 3편과 같은 영상은 중복되지 않게 자동으로 걸러요.</p>
+        <label class="field">Apps Script URL
+          <input id="scriptUrlInput" type="url" inputmode="url" autocomplete="off" placeholder="https://script.google.com/macros/s/.../exec">
+        </label>
+        <div class="tools">
+          <button type="button" id="saveScriptUrl">주소 저장</button>
+          <button type="button" id="reloadList">Drive 목록 새로고침</button>
+        </div>
+      </section>
+
+      <form id="uploadForm" novalidate>
+        <h3>새 교육영상 포스터 추가</h3>
+        <p class="muted small" id="uploadHelp"></p>
+        <label class="field">영상 파일 (MP4 · WebM, 25MB 이하)
+          <input id="mediaFile" type="file" accept="video/mp4,video/webm">
+        </label>
+        <div class="grid-2">
+          <label class="field">포스터 제목
+            <input id="mediaTitle" type="text" maxlength="42" autocomplete="off" placeholder="예: 12월 안전보건 교육">
+          </label>
+          <label class="field">분류
+            <input id="mediaTag" type="text" maxlength="12" autocomplete="off" placeholder="예: 안전보건" value="추가 교육영상">
+          </label>
+        </div>
+        <p id="uploadStatus" class="upload-status" role="status"></p>
+        <div class="tools"><button type="submit" class="primary" id="submitMedia">포스터 등록</button></div>
+      </form>
+
+      <h3>전시 중인 영상</h3>
+      <ul id="adminList" class="admin-list"></ul>
+
+      <a class="admin-link" id="signShortcut" href="https://hong3256.github.io/mancheon-edu/" target="_blank" rel="noopener">✍️ 만천초 회람서명 바로가기</a>
+    </div>
+  </div>
+</dialog>
+
+<noscript><div class="noscript">JavaScript를 켜야 3D 영상 교육원을 이용할 수 있습니다.</div></noscript>
+<script type="module" src="./app.js"></script>
+</body>
+</html>
