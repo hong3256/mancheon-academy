@@ -1522,10 +1522,12 @@ export function createAcademyScene(container, opts = {}) {
     const dt = Math.min(0.12, clock.getDelta());
     elapsed += dt;
 
-    /* 이동 */
+    /* 이동 (반대편 사진 벽을 볼 때는 화면 좌우 방향에 맞춰 이동 부호 반전) */
     let dir = 0;
-    if (state.hold) dir = state.hold;
-    else if (state.targetX !== null) {
+    if (state.hold) {
+      const screenFlip = state.camOrbit > Math.PI * 0.5 ? -1 : 1;
+      dir = state.hold * screenFlip;
+    } else if (state.targetX !== null) {
       const d = state.targetX - state.x;
       dir = Math.sign(d) * Math.min(1, 0.3 + Math.abs(d) * 0.9);
     }

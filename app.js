@@ -561,7 +561,10 @@ document.querySelectorAll('#dpad [data-dir]').forEach((btn) => {
   btn.addEventListener('contextmenu', (e) => e.preventDefault());
   // 키보드 접근성: Enter/Space 로 눌렀을 때 한 걸음 이동
   btn.addEventListener('click', (e) => {
-    if (e.detail === 0 && scene) scene.walkToX(scene.getDebug().x + dir * 2.2);
+    if (e.detail === 0 && scene) {
+      const flip = scene.getOrbit().current > Math.PI * 0.5 ? -1 : 1;
+      scene.walkToX(scene.getDebug().x + dir * flip * 2.2);
+    }
   });
 });
 
