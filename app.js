@@ -1,5 +1,5 @@
 /* 만천초 교육시청 & 갤러리 — UI · 영상 시청 · 관리자 · Drive 연동 */
-import { createAcademyScene } from './scene3d.js?v=20261216g';
+import { createAcademyScene } from './scene3d.js?v=20261216h';
 
 const $ = (id) => document.getElementById(id);
 
@@ -210,7 +210,7 @@ function refreshScenePosters() {
     const f = videos.get(id);
     return {
       id: f.id, title: f.title, tag: f.tag, length: f.length || '',
-      poster: f.poster, watched: !!watched[f.id], hasCircular: !!effectiveCampaignId(f),
+      poster: f.poster, watched: !!watched[f.id], hasCircular: !!getFilmCampaign(f.id),
     };
   }));
 }
