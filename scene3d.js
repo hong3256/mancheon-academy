@@ -594,6 +594,18 @@ export function createAcademyScene(container, opts = {}) {
   }
   const ribbonTex = canvasTex(watchedRibbonCanvas, { aniso });
 
+  const circularTex = (() => {
+    const c = makeCanvas(384, 96);
+    const g = c.getContext('2d');
+    g.fillStyle = 'rgba(255, 250, 250, 0.96)';
+    roundRect(g, 6, 6, 372, 84, 22); g.fill();
+    g.strokeStyle = '#dc2626'; g.lineWidth = 6; g.stroke();
+    g.fillStyle = '#dc2626'; g.font = '800 44px "Noto Sans KR", sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('회람영상', 192, 50);
+    return canvasTex(c, { aniso });
+  })();
+
   function drawTitlePlate(film) {
     // 1.5배 해상도(1536×276)로 그려 비스듬한 각도에서도 글씨가 또렷하게
     const c = makeCanvas(1536, 276), g = c.getContext('2d');
@@ -717,6 +729,15 @@ export function createAcademyScene(container, opts = {}) {
     ribbon.visible = false;
     grp.add(ribbon);
 
+    // 회람이 연결된 영상이면 액자 위쪽에 빨간 글씨로 '회람영상' 표시
+    const circBadge = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.96, 0.24),
+      new THREE.MeshBasicMaterial({ map: circularTex, transparent: true, toneMapped: false }),
+    );
+    circBadge.position.set(0, 0.93, 0.02);
+    circBadge.visible = !!film.hasCircular;
+    grp.add(circBadge);
+
     const halo = new THREE.Mesh(new THREE.PlaneGeometry(2.78, 2.18), new THREE.MeshBasicMaterial({
       map: haloMap, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xffe7a8,
     }));
@@ -749,7 +770,7 @@ export function createAcademyScene(container, opts = {}) {
 
     posterRoot.add(grp);
     const entry = {
-      id: film.id, title: film.title, grp, img, imgMat, plate, plateMat, ribbon, halo, hit, frame, fillet,
+      id: film.id, title: film.title, grp, img, imgMat, plate, plateMat, ribbon, circBadge, halo, hit, frame, fillet,
       plaque, plaqueMat, plaqueCanvas, plaqueTex, plaqueBack, plaqueHit, hits: [hit, plaqueHit], glow: 1,
       x: 0, stationX: 0, texLoaded: false, data: film,
     };
@@ -846,6 +867,7 @@ export function createAcademyScene(container, opts = {}) {
       }
       p.title = f.title;
       p.ribbon.visible = !!f.watched;
+      p.circBadge.visible = !!f.hasCircular;
       p.data = f;
     }
     posterOrder = films.map(f => f.id);
