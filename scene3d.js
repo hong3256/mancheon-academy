@@ -86,7 +86,7 @@ const NEAR_DIST = 1.3;
 const NEAR_Z = -0.8;          // 영상 벽(z=-3.2) 쪽으로 이만큼 다가가야 포스터 근접으로 본다
 const POSTER_STAND_Z = -1.55; // 포스터를 누르고 걸어갈 때 서는 자리
 const POSTER_Y = 1.8;
-const SPEED = 2.75;
+const SPEED = 1.65;
 
 /* ── 360° 시점 궤도 ──
    시점 각도 θ 는 0 ~ 2π 를 한 바퀴 도는 값이며, 카메라는 캐릭터 둘레를 따라
