@@ -1810,10 +1810,10 @@ export function createAcademyScene(container, opts = {}) {
     matLedSub.color.setScalar(lerp(1, 0.5, t));
 
     // 교육영상 포스터 — 화면·명판은 조명 영향 없는 재질이라 밤에는 살짝 어둡게 두고 빛무리·스포트라이트로 살린다
-    const pDim = lerp(1, 0.56, t), pPlateDim = lerp(1, 0.58, t), pPlaqueDim = lerp(1, 0.5, t);
+    const pDim = lerp(1, 0.62, t), pPlateDim = lerp(1, 0.64, t), pPlaqueDim = lerp(1, 0.56, t);
     for (const p of posterById.values()) {
       p.dim = pDim;
-      p.nightBase = lerp(0, 0.55, t);
+      p.nightBase = lerp(0, 0.6, t);
       p.plateMat.color.setScalar(pPlateDim);
       if (p.plaqueMat && p.plaqueMat.color) p.plaqueMat.color.setScalar(pPlaqueDim);
       if (p.ribbonMat) p.ribbonMat.color.setScalar(lerp(1, 0.7, t));
@@ -1823,11 +1823,11 @@ export function createAcademyScene(container, opts = {}) {
 
     // 사진 액자 — 화상 조명(핀 스포트라이트 + 전구)이 따뜻하게 비추고 빛무리가 감싼다
     for (const e of artById.values()) {
-      e.imgMat.color.setScalar(lerp(1, 0.5, t));
-      if (e.plateMat) e.plateMat.color.setScalar(lerp(1, 0.55, t));
+      e.imgMat.color.setScalar(lerp(1, 0.62, t));
+      if (e.plateMat) e.plateMat.color.setScalar(lerp(1, 0.62, t));
       if (e.bulbMat) e.bulbMat.emissiveIntensity = lerp(0, 2.4, t);
       if (e.pinSpot) e.pinSpot.intensity = lerp(0, 4.0, t);
-      e.nightBase = lerp(0, 0.5, t);
+      e.nightBase = lerp(0, 0.55, t);
     }
 
     // 아바타·이름 배지도 밤 분위기에 맞춰 살짝 낮춘다
