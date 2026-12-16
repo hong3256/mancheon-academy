@@ -737,12 +737,7 @@ async function txStore(store, mode, fn) {
 async function tx(mode, fn) { return txStore('videos', mode, fn); }
 
 /* ───────────── 반대편 사진 갤러리 (구경용) ───────────── */
-const ART_BUILTIN = [
-  { id: 'art-spring', title: '봄 · 벚꽃 교정', note: '만천초 사계절 갤러리' },
-  { id: 'art-summer', title: '여름 · 푸른 운동장', note: '만천초 사계절 갤러리' },
-  { id: 'art-autumn', title: '가을 · 단풍 숲길', note: '만천초 사계절 갤러리' },
-  { id: 'art-winter', title: '겨울 · 눈 내린 교정', note: '만천초 사계절 갤러리' },
-];
+const ART_BUILTIN = [];
 /** photos: 관리자가 추가한 사진 { id, title, src(dataURL), remote, driveId, fileName } */
 let photos = [];
 const artDialog = $('artView');

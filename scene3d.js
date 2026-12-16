@@ -1111,7 +1111,7 @@ export function createAcademyScene(container, opts = {}) {
   }
 
   function syncPhotos(list) {
-    const defs = [...ART_DEFAULT, ...(Array.isArray(list) ? list : [])];
+    const defs = Array.isArray(list) ? list : [];
     for (const [id, e] of [...artById]) {
       if (!defs.some(d => d.id === id)) {
         artRoot.remove(e.grp);
