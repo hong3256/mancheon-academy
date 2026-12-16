@@ -49,11 +49,17 @@
     </div>
 
     <p class="hint pill pill-glass" id="hint">
-      <span class="desktop-only">방향키 · WASD 로 걷고, 포스터나 바닥을 클릭해도 돼요. 포스터에 다가가면 영상이 열려요.</span>
-      <span class="mobile-only">아래 버튼으로 걷고, 포스터를 눌러 보세요.</span>
+      <span class="desktop-only">방향키 · WASD 로 걷고, 화면을 좌우로 끌면 시점이 돌아가요. 반대편 벽 사진 액자도 눌러 보세요.</span>
+      <span class="mobile-only">아래 버튼으로 걷고, 화면을 좌우로 밀면 시점이 돌아가요. 🖼️ 버튼으로 사진 벽을 볼 수 있어요.</span>
     </p>
 
     <div class="near-tip" id="nearTip" hidden role="status"></div>
+
+    <div class="cam-bar" id="camBar" role="group" aria-label="시점 조작">
+      <button type="button" class="cam-btn" id="camLeftBtn" aria-label="시점을 영상 벽 쪽으로 돌리기" title="시점 영상 벽 쪽으로">⟲</button>
+      <button type="button" class="cam-btn wide" id="camGalleryBtn" aria-pressed="false" aria-label="반대편 사진 갤러리 보기" title="반대편 사진 벽 보기">🖼️ 사진 갤러리</button>
+      <button type="button" class="cam-btn" id="camRightBtn" aria-label="시점을 사진 벽 쪽으로 돌리기" title="시점 사진 벽 쪽으로">⟳</button>
+    </div>
 
     <div class="dpad" id="dpad" aria-label="이동 버튼">
       <button type="button" class="dpad-btn up" data-dir="1" aria-label="앞으로 걷기">▲</button>
@@ -202,7 +208,7 @@
 
       <form id="photoForm" novalidate>
         <h3>🖼️ 사진 갤러리 추가</h3>
-        <p class="muted small">복도 반대편(창가 쪽) 사진 갤러리 스탠드에 사진을 걸어 둡니다. 클릭하면 크게 볼 수 있어요.</p>
+        <p class="muted small">복도 반대편 벽에 사진 액자로 걸립니다. 액자를 누르면 크게 볼 수 있어요.</p>
         <div class="grid-2">
           <label class="field">사진 제목
             <input id="photoTitle" type="text" maxlength="40" autocomplete="off" placeholder="예: 2026 가을 운동회">

@@ -435,7 +435,7 @@ function openFilm(id) {
   currentFilm = id;
   lastOpenedFilm = id;
   nearFilm = nearFilm === id ? id : nearFilm;
-  if (scene) scene.setHold(0);
+  if (scene) { scene.setHold(0); scene.lookCorridor(); }
   clearTimeout(redirectTimer); redirectTimer = null;
   coverage = new Set(); coverageStart = null; prevTime = 0; prevWall = 0;
   embedMode = false;
@@ -535,6 +535,9 @@ window.addEventListener('keydown', (e) => {
     if (nearFilm) { e.preventDefault(); if (scene) scene.setHold(0); openFilm(nearFilm); }
     return;
   }
+  // Q / E — 시점을 좌우로 돌려 반대편 사진 벽을 본다
+  if (e.key === 'q' || e.key === 'Q') { e.preventDefault(); if (scene) scene.nudgeOrbit(-1); return; }
+  if (e.key === 'e' || e.key === 'E') { e.preventDefault(); if (scene) scene.nudgeOrbit(1); return; }
   const dir = MOVE_KEYS[e.key];
   if (dir) { e.preventDefault(); if (scene) scene.setHold(dir); }
 });
@@ -562,6 +565,21 @@ document.querySelectorAll('#dpad [data-dir]').forEach((btn) => {
   });
 });
 
+/* ───────────── 시점 회전 버튼(반대편 사진 벽) ───────────── */
+$('camLeftBtn').addEventListener('click', () => { if (scene) scene.nudgeOrbit(-1); });
+$('camRightBtn').addEventListener('click', () => { if (scene) scene.nudgeOrbit(1); });
+$('camGalleryBtn').addEventListener('click', () => { if (scene) scene.toggleGallery(); });
+function updateCamUI(isGallery) {
+  const b = $('camGalleryBtn');
+  if (!b) return;
+  b.classList.toggle('on', !!isGallery);
+  b.setAttribute('aria-pressed', isGallery ? 'true' : 'false');
+  b.textContent = isGallery ? '🎬 영상 갤러리' : '🖼️ 사진 갤러리';
+  b.title = isGallery ? '영상 포스터 벽 보기' : '반대편 사진 벽 보기';
+  // 사진 벽을 보는 동안에는 포스터 안내를 숨긴다
+  if (isGallery) nearTip.hidden = true; else updateNearHint();
+}
+
 /* ───────────── 3D 씬 부팅 ───────────── */
 function showSceneError(err) {
   const el = $('loading');
@@ -578,6 +596,7 @@ async function bootScene() {
       onOpenArt: (id) => openArt(id),
       onNearPoster: (id) => { nearFilm = id; updateNearHint(); },
       onWalkToFilm: () => { if (nearFilm) { nearFilm = null; updateNearHint(); } },
+      onViewChange: (isGallery) => updateCamUI(isGallery),
       isBlocked: () => watchDialog.open || adminDialog.open || !entered || entryOpen,
     });
     window.__academy = scene;
@@ -729,7 +748,8 @@ const artImg = $('artImg');
 
 function photoSrc(p) {
   if (!p) return '';
-  if (p.driveId) return 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(p.driveId) + '&sz=w1280';
+  // 구글 드라이브 사진은 CORS 를 허용하는 CDN 주소(lh3)로 불러와야 3D 액자 텍스처로 올릴 수 있다
+  if (p.driveId) return 'https://lh3.googleusercontent.com/d/' + encodeURIComponent(p.driveId) + '=w1280';
   return p.src || '';
 }
 function allArt() {
@@ -737,7 +757,8 @@ function allArt() {
 }
 function syncGallery() {
   if (!scene) return;
-  scene.syncPhotos(photos.map((p) => ({ id: p.id, title: p.title || '사진', src: p.src || '' })));
+  // 기기 사진은 dataURL, 구글 드라이브 사진은 썸네일 주소로 액자에 건다
+  scene.syncPhotos(photos.map((p) => ({ id: p.id, title: p.title || '사진', src: photoSrc(p) })));
   renderAdminPhotoList();
 }
 function openArt(id) {

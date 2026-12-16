@@ -62,6 +62,22 @@ const NEAR_DIST = 1.3;
 const POSTER_Y = 1.8;
 const SPEED = 2.75;
 
+/* 카메라 리그 — 시점 궤도 θ(0~π)에 따라 캐릭터 둘레를 돌며 구도를 바꿉니다.
+   θ=0 : 기존 구도(창가 쪽에서 영상 포스터 벽을 비스듬히 보는 시점)
+   θ=π : 반대편(+Z) 벽에 걸린 사진 액자를 정면으로 보는 시점
+   dx·dz·lx·lz는 아바타(z=AVATAR_Z) 기준 상대값입니다. */
+const CAM_RIG = { dx: -3.05, dz: 2.50, y: 1.7, lx: 1.5, ly: 1.22, lz: -1.23 };
+const GAL_RIG_WIDE = { dx: -1.80, dz: -2.50, y: 1.60, lx: -1.35, ly: 1.68, lz: 2.76 };
+/* 세로가 긴 휴대폰에서는 시야가 좁아 캐릭터까지 함께 담기도록 액자 벽 바로 앞에서 본다 */
+const GAL_RIG_NARROW = { dx: -0.78, dz: -2.48, y: 1.60, lx: -0.50, ly: 1.70, lz: 2.76 };
+const CAM_PHI = Math.atan2(CAM_RIG.dx, CAM_RIG.dz);
+const CAM_RAD = Math.hypot(CAM_RIG.dx, CAM_RIG.dz);
+const GAL_WIDE_PHI = Math.atan2(GAL_RIG_WIDE.dx, GAL_RIG_WIDE.dz);
+const GAL_WIDE_RAD = Math.hypot(GAL_RIG_WIDE.dx, GAL_RIG_WIDE.dz);
+const GAL_NARROW_PHI = Math.atan2(GAL_RIG_NARROW.dx, GAL_RIG_NARROW.dz);
+const GAL_NARROW_RAD = Math.hypot(GAL_RIG_NARROW.dx, GAL_RIG_NARROW.dz);
+const CAM_Z_LIMIT = [-2.5, 2.72];
+
 export function createAcademyScene(container, opts = {}) {
   /* ────────────────────────── renderer / scene ────────────────────────── */
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -356,22 +372,27 @@ export function createAcademyScene(container, opts = {}) {
     scene.add(trimH, trimV);
   }
 
-  // 창문 벽 (z = +3.2) 큰 창문들
-  for (const x of [-15, -9, -3, 3, 9, 15]) {
+  // 창문 벽 (z = +3.2) — 반대편 벽 가운데는 사진 액자를 걸 수 있도록 비우고,
+  // 양 끝에 큰 창문 두 개만 둔다(복도 끝 창과 함께 햇살이 들어오는 느낌 유지).
+  const SIDE_WINDOWS = [-17.9, 17.9];
+  for (const x of SIDE_WINDOWS) {
+    const W0 = 3.05, H0 = 1.66;
     const g = new THREE.Group();
-    g.position.set(x, 2.12, WZ - 0.005);
-    const frame = new THREE.Mesh(new THREE.BoxGeometry(2.15, 1.68, 0.09), matWhiteFrame);
+    g.position.set(x, 2.14, WZ - 0.005);
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(W0 + 0.3, H0 + 0.28, 0.09), matWhiteFrame);
     frame.castShadow = false; g.add(frame);
-    const glass = new THREE.Mesh(new THREE.PlaneGeometry(1.86, 1.42), matGlass);
+    const glass = new THREE.Mesh(new THREE.PlaneGeometry(W0 - 0.28, H0 - 0.24), matGlass);
     glass.position.z = -0.05; glass.rotation.y = Math.PI; g.add(glass);
-    // 창살
-    const barV = new THREE.BoxGeometry(0.055, 1.42, 0.045); barV.translate(0, 0, -0.055);
-    const mv = new THREE.Mesh(barV, matWhiteFrame); g.add(mv);
-    const barH = new THREE.BoxGeometry(1.86, 0.055, 0.045); barH.translate(0, 0.08, -0.055);
-    const mh = new THREE.Mesh(barH, matWhiteFrame); g.add(mh);
+    // 창살 — 세로 2개 · 가로 1개
+    for (const bx of [-W0 / 6, W0 / 6]) {
+      const barV = new THREE.BoxGeometry(0.06, H0 - 0.24, 0.045); barV.translate(bx, 0, -0.055);
+      g.add(new THREE.Mesh(barV, matWhiteFrame));
+    }
+    const barH = new THREE.BoxGeometry(W0 - 0.28, 0.06, 0.045); barH.translate(0, 0.08, -0.055);
+    g.add(new THREE.Mesh(barH, matWhiteFrame));
     // 창턱
-    const sill = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.06, 0.2), matWainTrim);
-    sill.position.set(0, -0.87, -0.06); sill.castShadow = true; g.add(sill);
+    const sill = new THREE.Mesh(new THREE.BoxGeometry(W0 + 0.4, 0.06, 0.2), matWainTrim);
+    sill.position.set(0, -0.9, -0.06); sill.castShadow = true; g.add(sill);
     scene.add(g);
   }
 
@@ -383,7 +404,7 @@ export function createAcademyScene(container, opts = {}) {
     bg.fillStyle = grd; bg.fillRect(0, 0, 64, 256);
     const beamMap = canvasTex(bc, { srgb: true });
     const beamMat = new THREE.MeshBasicMaterial({ map: beamMap, transparent: true, opacity: 0.42, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
-    for (const x of [-9, -3, 3]) {
+    for (const x of [-17.7, 17.7]) {
       const beam = new THREE.Mesh(new THREE.PlaneGeometry(1.65, 4.1), beamMat);
       beam.position.set(x + 0.2, 1.36, 1.45);
       beam.rotation.x = -2.22;
@@ -835,11 +856,14 @@ export function createAcademyScene(container, opts = {}) {
     if (p) p.ribbon.visible = !!watched;
   }
 
-  /* ────────────────────── 반대편 사진 갤러리 (낮은 아트 스탠드) ──────────────────────
-     교육영상 벽(-Z)과 마주 보는 창가 쪽(z ≈ +1.5)에 눈높이 아래로 낮게 서는
-     전시 스탠드. 카메라(z=2.68) 시야를 가리지 않도록 높이를 1.1m 안쪽으로 잡는다. */
-  const ART_Z = 1.5;
+  /* ────────────────────── 반대편 벽 사진 갤러리 (액자) ──────────────────────
+     교육영상 벽(-Z)과 마주 보는 +Z 벽에 사진 액자를 나란히 건다.
+     액자 앞면은 복도 안쪽(-Z)을 향하므로, 시점이 반대편으로 돌아가면 사진이 정면으로 보인다. */
+  const ART_WALL_Z = WZ + 0.02;      // 액자를 붙이는 벽 안쪽 면(z ≈ 3.22)
+  const ART_Y = 2.08;                // 액자 중심 높이
   const ART_MAX = 12;
+  const artBandRoot = new THREE.Group();   // 액자 뒤 갤러리 밴드
+  scene.add(artBandRoot);
   const ART_DEFAULT = [
     { id: 'art-spring', title: '봄 · 벚꽃 교정', season: 'spring', note: '만천초 사계절 갤러리' },
     { id: 'art-summer', title: '여름 · 푸른 운동장', season: 'summer', note: '만천초 사계절 갤러리' },
@@ -964,53 +988,63 @@ export function createAcademyScene(container, opts = {}) {
     g.fillText(title, c.width / 2, c.height / 2);
   }
 
-  function makeArtStand(def) {
+  function makeArtFrame(def) {
     const grp = new THREE.Group();
     grp.userData.artId = def.id;
-    const matWood = new THREE.MeshStandardMaterial({ color: 0x8d6440, roughness: 0.5, metalness: 0.06, envMapIntensity: 0.4 });
-    const matBrass = new THREE.MeshStandardMaterial({ color: 0xc9a55f, roughness: 0.34, metalness: 0.65, envMapIntensity: 0.7 });
+    grp.rotation.y = Math.PI;          // 액자 앞면이 복도 안쪽(-Z)을 향하도록 벽에 붙인다
 
-    for (const sx of [-1, 1]) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.94, 0.04), matWood);
-      post.position.set(sx * 0.36, 0.47, 0);
-      post.castShadow = true; grp.add(post);
-      const foot = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.04, 0.34), matWood);
-      foot.position.set(sx * 0.36, 0.02, 0.02);
-      foot.castShadow = true; grp.add(foot);
-    }
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.035, 0.045), matWood);
-    bar.position.set(0, 0.27, 0); grp.add(bar);
+    const matWood = new THREE.MeshStandardMaterial({ color: 0x6c4a2e, roughness: 0.44, metalness: 0.1, envMapIntensity: 0.5 });
+    const matGold = new THREE.MeshStandardMaterial({ color: 0xd8b46c, roughness: 0.3, metalness: 0.7, envMapIntensity: 0.9 });
+    const matMat = new THREE.MeshStandardMaterial({ color: 0xfbf6ea, roughness: 0.92, envMapIntensity: 0.12 });
 
-    // 액자 + 작품 (카메라 바로 앞을 지날 때 부딪히는 인상을 줄이도록 작고 따뜻한 색으로)
-    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.60, 0.04),
-      new THREE.MeshStandardMaterial({ color: 0xd8c3a0, roughness: 0.62, metalness: 0.04, envMapIntensity: 0.3 }));
-    frame.position.set(0, 0.63, 0.02);
-    frame.rotation.x = -0.06;
-    frame.castShadow = false; grp.add(frame);
+    // 나무 액자 + 금색 안쪽 테 + 마트지
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(1.62, 1.26, 0.075), matWood);
+    frame.position.z = 0.038;
+    frame.castShadow = true; frame.receiveShadow = true;
+    grp.add(frame);
+    const fillet = new THREE.Mesh(new THREE.BoxGeometry(1.50, 1.14, 0.079), matGold);
+    fillet.position.z = 0.04; grp.add(fillet);
+    const matBoard = new THREE.Mesh(new THREE.BoxGeometry(1.40, 1.04, 0.02), matMat);
+    matBoard.position.z = 0.082; grp.add(matBoard);
 
     const imgMat = new THREE.MeshBasicMaterial({ toneMapped: false, color: 0xffffff });
-    const img = new THREE.Mesh(new THREE.PlaneGeometry(0.66, 0.50), imgMat);
-    img.position.set(0, 0.63, 0.044);
-    img.rotation.x = -0.06;
+    const img = new THREE.Mesh(new THREE.PlaneGeometry(1.26, 0.945), imgMat);
+    img.position.z = 0.094;
+    img.scale.set(1, 1, 1);
+    img.userData.fit = true;
     grp.add(img);
 
-    const lip = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.018, 0.045), matBrass);
-    lip.position.set(0, 0.318, 0.03); lip.rotation.x = -0.06; grp.add(lip);
-
-    const plateCanvas = makeCanvas(512, 96);
+    // 액자 아래 작은 제목 명판
+    const plateCanvas = makeCanvas(960, 156);
     const plateTex = canvasTex(plateCanvas, { srgb: true, aniso });
     artNamePlate(plateCanvas, def.title || '사진');
-    const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.078), new THREE.MeshBasicMaterial({ map: plateTex, transparent: true, toneMapped: false }));
-    plate.position.set(0, 0.27, 0.026);
+    const plate = new THREE.Mesh(new THREE.PlaneGeometry(1.20, 0.195), new THREE.MeshBasicMaterial({ map: plateTex, transparent: true, toneMapped: false }));
+    plate.position.set(0, -0.80, 0.05);
     grp.add(plate);
 
-    const hit = new THREE.Mesh(new THREE.PlaneGeometry(0.84, 0.98), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
-    hit.position.set(0, 0.50, 0.09);
+    // 마우스를 올리면 은은하게 밝아지는 빛무리
+    const halo = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 2.0), new THREE.MeshBasicMaterial({
+      map: haloMap, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xffe7a8,
+    }));
+    halo.position.z = 0.02;
+    grp.add(halo);
+
+    const hit = new THREE.Mesh(new THREE.PlaneGeometry(1.72, 1.94), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
+    hit.position.set(0, -0.42, 0.16);
     hit.userData.artId = def.id;
     grp.add(hit);
 
-    grp.rotation.y = -0.40;      // 카메라(복도 뒤쪽) 쪽으로 살짝 돌려 세운다
-    return { grp, img, imgMat, hit, plate, plateTex, plateCanvas, title: def.title };
+    // 액자 위 작은 황동 화상 조명(장식)
+    const matBrass = new THREE.MeshStandardMaterial({ color: 0xc9a55f, roughness: 0.34, metalness: 0.65, envMapIntensity: 0.7 });
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.40, 0.026, 0.026), matBrass);
+    arm.position.set(0, 0.72, 0.11);
+    grp.add(arm);
+    const hood = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.07, 0.12, 12, 1, true), matBrass);
+    hood.position.set(0, 0.69, 0.16);
+    hood.rotation.x = 1.15;
+    grp.add(hood);
+
+    return { grp, img, imgMat, hit, halo, plate, plateTex, plateCanvas, title: def.title };
   }
 
   function artTextureFor(def) {
@@ -1021,16 +1055,49 @@ export function createAcademyScene(container, opts = {}) {
     return canvasTex(c, { srgb: true, aniso });
   }
 
+  function placeholderImage(title) {
+    const c = makeCanvas(720, 540), g = c.getContext('2d');
+    const grd = g.createLinearGradient(0, 0, 0, 540);
+    grd.addColorStop(0, '#eef3ec'); grd.addColorStop(1, '#cfdcd4');
+    g.fillStyle = grd; g.fillRect(0, 0, 720, 540);
+    g.strokeStyle = 'rgba(47,90,80,.30)'; g.lineWidth = 8; roundRect(g, 190, 130, 340, 210, 18); g.stroke();
+    g.beginPath(); g.arc(270, 200, 24, 0, Math.PI * 2); g.fillStyle = 'rgba(47,90,80,.30)'; g.fill();
+    g.beginPath(); g.moveTo(210, 330); g.lineTo(320, 230); g.lineTo(400, 310); g.lineTo(450, 268); g.lineTo(510, 330);
+    g.closePath(); g.fillStyle = 'rgba(47,90,80,.22)'; g.fill();
+    g.fillStyle = '#2f5a50'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = '700 32px "Malgun Gothic","Apple SD Gothic Neo",sans-serif';
+    g.fillText(String(title || '사진'), 360, 410);
+    return c;
+  }
+
   function loadArtImage(def) {
     // 사용자 추가 사진 — dataURL/URL 그대로 텍스처로
     const tex = new THREE.Texture();
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = aniso;
+    const src = def.src || '';
+    let plainTried = false;
     const img = new Image();
-    if (!/^data:/.test(def.src || '')) img.crossOrigin = 'anonymous';
-    img.onload = () => { tex.image = img; tex.needsUpdate = true; if (def.id) artDataUrls.set(def.id, def.src); };
-    img.onerror = () => { tex.image = null; };
-    img.src = def.src || '';
+    const fail = () => {
+      // 사진을 받지 못해도 액자가 새까맣게 보이지않도록 안내 그림으로 채움
+      tex.image = placeholderImage(def.title);
+      tex.needsUpdate = true;
+    };
+    img.onload = () => { tex.image = img; tex.needsUpdate = true; if (def.id) artDataUrls.set(def.id, src); };
+    img.onerror = () => {
+      // Drive 썸네일 등은 crossOrigin 을 붙이면 막히는 경우가 있어 일반 로딩으로 한 번 더 시도
+      if (!plainTried && /^https?:/i.test(src)) {
+        plainTried = true;
+        const plain = new Image();
+        plain.onload = () => { tex.image = plain; tex.needsUpdate = true; if (def.id) artDataUrls.set(def.id, src); };
+        plain.onerror = fail;
+        plain.src = src;
+        return;
+      }
+      fail();
+    };
+    if (/^https?:/i.test(src)) img.crossOrigin = 'anonymous';
+    img.src = src;
     return tex;
   }
 
@@ -1058,7 +1125,7 @@ export function createAcademyScene(container, opts = {}) {
         }
         continue;
       }
-      const e = makeArtStand(def);
+      const e = makeArtFrame(def);
       e.imgMat.map = def.season ? artTextureFor(def) : loadArtImage(def);
       e.srcRef = def.src || '';
       e.imgMat.needsUpdate = true;
@@ -1066,16 +1133,55 @@ export function createAcademyScene(container, opts = {}) {
       artById.set(def.id, e);
     }
     artOrder = defs.map(d => d.id);
-    // 복도 전체에 고르게 배치 (포스터 벽과 마주 보게)
+    // 반대편(+Z) 벽에 액자를 나란히 건다 — 어느 위치에서 시점을 돌려도 가까운 액자가 보이도록 넓게 펼친다
     const n = artOrder.length;
-    const span = Math.min(26, 5.4 * Math.max(0, n - 1));
+    const spacing = n > 1 ? clamp(25 / (n - 1), 2.15, 7.2) : 0;
     artOrder.forEach((id, i) => {
       const e = artById.get(id);
       if (!e) return;
-      const x = n === 1 ? -1.5 : -span / 2 + (span * i) / (n - 1);
-      e.grp.position.set(x, 0, ART_Z);
+      const x = n === 1 ? 0 : -spacing * (n - 1) / 2 + spacing * i;
+      e.grp.position.set(x, ART_Y, ART_WALL_Z);
       e.x = x;
     });
+    layoutArtBand(n, spacing);
+  }
+
+  /* 액자 뒤에 깔리는 갤러리 밴드 — 벽이 허전하지 않게, 액자 높이에 맞춰 딥그린 띠를 두른다 */
+  let artBand = null;
+  function layoutArtBand(n, spacing) {
+    if (!n) { if (artBand) artBand.visible = false; return; }
+    // 밴드는 액자 수와 상관없이 창문 사이 전체 벽을 덮어, 벽의 일부로 읽히게 한다
+    const len = 32;
+    if (!artBand) {
+      artBand = new THREE.Group();
+      const matBand = new THREE.MeshStandardMaterial({ color: 0xcdbb9c, roughness: 0.88, envMapIntensity: 0.2 });
+      const matTrim = new THREE.MeshStandardMaterial({ color: 0xd8b46c, roughness: 0.42, metalness: 0.55, envMapIntensity: 0.7 });
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(1, 1.82, 0.02), matBand);
+      panel.name = 'panel';
+      const trimT = new THREE.Mesh(new THREE.BoxGeometry(1, 0.035, 0.03), matTrim);
+      trimT.name = 'trimT';
+      const trimB = new THREE.Mesh(new THREE.BoxGeometry(1, 0.035, 0.03), matTrim);
+      trimB.name = 'trimB';
+      const trimL = new THREE.Mesh(new THREE.BoxGeometry(0.035, 1.82, 0.03), matTrim);
+      trimL.name = 'trimL';
+      const trimR = new THREE.Mesh(new THREE.BoxGeometry(0.035, 1.82, 0.03), matTrim);
+      trimR.name = 'trimR';
+      artBand.add(panel, trimT, trimB, trimL, trimR);
+      artBandRoot.add(artBand);
+    }
+    artBand.visible = true;
+    artBand.position.set(0, 2.05, ART_WALL_Z - 0.03);
+    const panel = artBand.getObjectByName('panel');
+    const trimT = artBand.getObjectByName('trimT');
+    const trimB = artBand.getObjectByName('trimB');
+    const trimL = artBand.getObjectByName('trimL');
+    const trimR = artBand.getObjectByName('trimR');
+    panel.scale.x = len;
+    trimT.scale.x = len; trimB.scale.x = len;
+    trimT.position.set(0, 0.91, 0.008);
+    trimB.position.set(0, -0.91, 0.008);
+    trimL.position.set(-len / 2 + 0.012, 0, 0.008);
+    trimR.position.set(len / 2 - 0.012, 0, 0.008);
   }
 
   function pickArt() {
@@ -1256,13 +1362,36 @@ export function createAcademyScene(container, opts = {}) {
   const X_MIN = -13.4, X_MAX = 13.4;
   const state = {
     x: START_X, targetX: null, pendingFilm: null, vx: 0, hold: 0,
-    phase: 0, walkAmt: 0, camX: START_X, nearFilm: null, hoverFilm: null,
+    phase: 0, walkAmt: 0, camX: START_X, nearFilm: null, hoverFilm: null, hoverArt: null,
     suppress: new Set(), dwell: 0, dwellFilm: null, yaw: IDLE_YAW, posterLook: 0,
+    camOrbit: 0, camOrbitTarget: 0, camFocus: START_X, portrait: false,
   };
+
+  /* 시점 회전 — 0(영상 벽 쪽) ~ π(반대편 사진 액자 벽 쪽) */
+  function setOrbitTarget(v) {
+    const prev = state.camOrbitTarget;
+    state.camOrbitTarget = clamp(v, 0, Math.PI);
+    if (Math.abs(prev - state.camOrbitTarget) > 1e-4) {
+      opts.onViewChange?.(state.camOrbitTarget > Math.PI / 2);
+    }
+    return state.camOrbitTarget;
+  }
+  function nudgeOrbit(dir) {
+    const step = Math.PI / 2;
+    const cur = state.camOrbitTarget;
+    // dir>0 : 반대편(사진 벽) 쪽으로, dir<0 : 영상 벽 쪽으로 반 걸음씩
+    return setOrbitTarget(dir > 0 ? Math.min(Math.PI, cur + step) : Math.max(0, cur - step));
+  }
+  function toggleGallery() {
+    return setOrbitTarget(state.camOrbitTarget > Math.PI / 2 ? 0 : Math.PI);
+  }
+  function lookGallery() { return setOrbitTarget(Math.PI); }
+  function lookCorridor() { return setOrbitTarget(0); }
 
   function openFilm(id) {
     if (!id) return;
     state.dwell = 0; state.dwellFilm = null;
+    lookCorridor();
     opts.onOpenFilm?.(id);
   }
   function setHold(dir) {
@@ -1300,15 +1429,26 @@ export function createAcademyScene(container, opts = {}) {
   }
 
   const dom = renderer.domElement;
-  dom.style.touchAction = 'manipulation';
+  dom.style.touchAction = 'none';
   dom.addEventListener('pointerdown', (ev) => {
     pointer.down = true; pointer.moved = false;
     pointer.sx = ev.clientX; pointer.sy = ev.clientY;
     pointer.x = ev.clientX; pointer.y = ev.clientY; pointer.inside = true;
+    pointer.lastX = ev.clientX;
+    try { dom.setPointerCapture?.(ev.pointerId); } catch (e) { /* ignore */ }
   });
+  // 마우스 드래그 / 터치 스와이프로 시점을 돌린다 (오른쪽으로 끌면 복도가 오른쪽으로 흐르는 느낌)
+  function dragOrbit(deltaPx) {
+    setOrbitTarget(state.camOrbitTarget - deltaPx * 0.0062);
+  }
   dom.addEventListener('pointermove', (ev) => {
     pointer.x = ev.clientX; pointer.y = ev.clientY; pointer.inside = true;
-    if (pointer.down && Math.hypot(ev.clientX - pointer.sx, ev.clientY - pointer.sy) > 8) pointer.moved = true;
+    if (pointer.down) {
+      const step = ev.clientX - (pointer.lastX ?? ev.clientX);
+      if (!pointer.moved && Math.hypot(ev.clientX - pointer.sx, ev.clientY - pointer.sy) > 7) pointer.moved = true;
+      if (pointer.moved) dragOrbit(step);
+      pointer.lastX = ev.clientX;
+    }
   });
   dom.addEventListener('pointerleave', () => { pointer.inside = false; pointer.down = false; });
   dom.addEventListener('pointerup', (ev) => {
@@ -1321,6 +1461,7 @@ export function createAcademyScene(container, opts = {}) {
     if (artId) {
       state.targetX = null;
       state.hold = 0;
+      lookGallery();
       opts.onOpenArt?.(artId);
       return;
     }
@@ -1364,6 +1505,7 @@ export function createAcademyScene(container, opts = {}) {
     renderer.setSize(w, h, false);
     dom.style.width = '100%'; dom.style.height = '100%'; dom.style.display = 'block';
     camera.aspect = w / h;
+    state.portrait = (w / h) < 1.0;
     // 세로가 긴 모바일에서는 살짝 더 넓게
     camera.fov = w / h < 0.85 ? 58 : 52;
     camera.updateProjectionMatrix();
@@ -1425,7 +1567,8 @@ export function createAcademyScene(container, opts = {}) {
       const p = posterById.get(id);
       if (!p || Math.abs(state.x - p.stationX) > 2.5) state.suppress.delete(id);
     }
-    if (state.nearFilm && !opts.isBlocked?.() && !state.suppress.has(state.nearFilm) && Math.abs(state.vx) < 0.45) {
+    if (state.nearFilm && !opts.isBlocked?.() && !state.suppress.has(state.nearFilm) && Math.abs(state.vx) < 0.45
+        && state.camOrbitTarget < Math.PI * 0.5) {   // 반대편 사진 벽을 보고 있을 때는 영상이 저절로 열리지 않게
       if (state.dwellFilm === state.nearFilm) state.dwell += dt;
       else { state.dwellFilm = state.nearFilm; state.dwell = 0; }
       if (state.dwell > 0.55) { const id = state.nearFilm; state.dwell = 0; state.dwellFilm = null; openFilm(id); }
@@ -1433,10 +1576,27 @@ export function createAcademyScene(container, opts = {}) {
       state.dwell = 0; state.dwellFilm = null;
     }
 
-    /* 카메라 */
+    /* 카메라 — 시점 궤도(θ)에 맞춰 캐릭터 둘레를 부드럽게 돈다 */
     state.camX = damp(state.camX, state.x, 3.2, dt);
-    camPos.set(state.camX - 3.05, 1.7 + Math.sin(state.phase) * 0.012 * state.walkAmt, 2.68);
-    camLook.set(state.camX + 1.5, 1.22, -1.05);
+    state.camOrbit = damp(state.camOrbit, state.camOrbitTarget, 3.4, dt);
+    const mix = (1 - Math.cos(state.camOrbit)) / 2;   // 0 → 1 (θ: 0 → π)
+    // 사진 액자 벽으로 시점이 돌아가도 캐릭터는 화면 왼쪽에 남겨 두고, 액자가 복도 폭에 고르게 걸려 있어
+    // 어느 위치에서든 가까운 액자가 함께 보인다.
+    state.camFocus = damp(state.camFocus, state.camX, 2.4, dt);
+    // 캐릭터 둘레를 도는 궤도(각도·반지름)로 위치를 잡고, 시선은 벽 쪽으로 함께 돌린다
+    const gal = state.portrait ? GAL_RIG_NARROW : GAL_RIG_WIDE;
+    const phi = lerp(CAM_PHI, state.portrait ? GAL_NARROW_PHI : GAL_WIDE_PHI, mix);
+    const rad = lerp(CAM_RAD, state.portrait ? GAL_NARROW_RAD : GAL_WIDE_RAD, mix);
+    camPos.set(
+      state.camFocus + Math.sin(phi) * rad,
+      lerp(CAM_RIG.y, gal.y, mix) + Math.sin(state.phase) * 0.012 * state.walkAmt,
+      clamp(AVATAR_Z + Math.cos(phi) * rad, CAM_Z_LIMIT[0], CAM_Z_LIMIT[1]),
+    );
+    camLook.set(
+      state.camFocus + lerp(CAM_RIG.lx, gal.lx, mix),
+      lerp(CAM_RIG.ly, gal.ly, mix),
+      AVATAR_Z + lerp(CAM_RIG.lz, gal.lz, mix),
+    );
     camera.position.copy(camPos);
     camera.lookAt(camLook);
 
@@ -1447,19 +1607,21 @@ export function createAcademyScene(container, opts = {}) {
       const moving = Math.abs(state.vx) > 0.35;
       const nearPoster = state.nearFilm ? posterById.get(state.nearFilm) : null;
       let yawTarget;
+      const lookMix = clamp(state.camOrbit / Math.PI, 0, 1);
       if (moving) {
         // 실제 이동 방향(atan2(dx, dz), 복도 ±X)으로 부드럽게 회전:
         // +X로 걸으면 복도 안쪽을 향해 뒷모습, -X로 걸어오면 앞모습이 보임
         yawTarget = Math.atan2(state.vx, 0);
-      } else if (nearPoster) {
+      } else if (nearPoster && lookMix < 0.5) {
         // 액자 앞(관람 위치)에서는 미술관 벽(-Z)의 액자 쪽으로 몸을 틀어 감상하되,
         // 살짝 카메라 쪽으로 열어 옆모습이 자연스럽게 보이도록
         const toPoster = Math.atan2(nearPoster.x - state.x, (WALL_FRONT + 0.06) - AVATAR_Z);
         const toCam = Math.atan2(camPos.x - state.x, camPos.z - AVATAR_Z);
         yawTarget = angLerp(toPoster, toCam, 0.50);
       } else {
-        // 서 있을 때는 복도 안쪽(+X)을 바라보는 자연스러운 뒷모습
-        yawTarget = IDLE_YAW;
+        // 서 있을 때는 복도 안쪽(+X)을 바라보는 자연스러운 뒷모습,
+        // 시점이 반대편으로 돌아가면 사진 액자 벽(+Z) 쪽으로 몸을 틀어 감상하는 자세
+        yawTarget = IDLE_YAW * (1 - lookMix);
       }
       state.yaw = angLerp(state.yaw, yawTarget, 1 - Math.exp(-dt * 4.6));
       state.posterLook = damp(state.posterLook, (!moving && nearPoster) ? 1 : 0, 5, dt);
@@ -1501,9 +1663,34 @@ export function createAcademyScene(container, opts = {}) {
       const artHover = pickArt();
       const h = pickPoster();
       state.hoverFilm = opts.isBlocked?.() ? null : h;
-      dom.style.cursor = (state.hoverFilm || (artHover && !opts.isBlocked?.())) ? 'pointer' : 'default';
+      state.hoverArt = opts.isBlocked?.() ? null : artHover;
+      dom.style.cursor = (state.hoverFilm || state.hoverArt) ? 'pointer' : 'default';
     } else if (!pointer.inside) {
       state.hoverFilm = null;
+      state.hoverArt = null;
+    }
+    // 반대편 벽 사진 액자 — 마우스를 올리면 은은하게 밝아진다
+    for (const id of artOrder) {
+      const e = artById.get(id);
+      if (!e) continue;
+      // 사진 비율에 맞춰 액자 안에서 찌그러지지 않게 맞춤(비율이 다른 사진도 자연스럽게)
+      const map = e.imgMat.map;
+      const im = map && map.image;
+      if (im && e.fitFor !== im) {
+        const iw = im.naturalWidth || im.width || 0;
+        const ih = im.naturalHeight || im.height || 0;
+        if (iw && ih) {
+          e.fitFor = im;
+          const ar = iw / ih, maxW = 1.26, maxH = 0.945;
+          let w = maxW, h = maxW / ar;
+          if (h > maxH) { h = maxH; w = maxH * ar; }
+          e.img.scale.set(w / maxW, h / maxH, 1);
+        }
+      }
+      const on = id === state.hoverArt;
+      e.halo.material.opacity = damp(e.halo.material.opacity, on ? 0.55 : 0, 8, dt);
+      const sc = damp(e.grp.scale.x, on ? 1.03 : 1, 8, dt);
+      e.grp.scale.setScalar(sc);
     }
     for (const id of posterOrder) {
       const p = posterById.get(id);
@@ -1545,6 +1732,13 @@ export function createAcademyScene(container, opts = {}) {
     setHold,
     suppressNear,
     walkToX,
+    /* 시점(카메라 궤도) 제어 — 0 = 영상 벽 쪽, π = 반대편 사진 액자 벽 쪽 */
+    nudgeOrbit,
+    toggleGallery,
+    lookGallery,
+    lookCorridor,
+    getOrbit() { return { current: state.camOrbit, target: state.camOrbitTarget }; },
+    setOrbit(v) { setOrbitTarget(v); state.camOrbit = state.camOrbitTarget; },
     openNear() { if (state.nearFilm) openFilm(state.nearFilm); },
     resize,
     getStations() { const o = {}; for (const id of posterOrder) o[id] = posterById.get(id)?.stationX ?? 0; return o; },
@@ -1564,9 +1758,17 @@ export function createAcademyScene(container, opts = {}) {
       const r = dom.getBoundingClientRect();
       return { x: r.left + (v.x * 0.5 + 0.5) * r.width, y: r.top + (-v.y * 0.5 + 0.5) * r.height, visible: v.z < 1 && Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1 };
     },
+    getScreenPoint(x, y, z) {
+      const v = new THREE.Vector3(x, y, z).project(camera);
+      const r = dom.getBoundingClientRect();
+      return { x: Math.round(r.left + (v.x * 0.5 + 0.5) * r.width), y: Math.round(r.top + (-v.y * 0.5 + 0.5) * r.height), ndcX: Math.round(v.x * 1000) / 1000, ndcY: Math.round(v.y * 1000) / 1000 };
+    },
+    getCamera() { return { pos: camera.position.toArray().map(v => Math.round(v * 100) / 100), rot: [camera.rotation.x, camera.rotation.y, camera.rotation.z].map(v => Math.round(v * 1000) / 1000), fov: camera.fov, aspect: Math.round(camera.aspect * 100) / 100 }; },
     getDebug() {
       return {
         x: state.x, vx: state.vx, camX: state.camX, nearFilm: state.nearFilm,
+        camOrbit: Math.round(state.camOrbit * 1000) / 1000, camOrbitTarget: Math.round(state.camOrbitTarget * 1000) / 1000,
+        camPos: { x: Math.round(camPos.x * 100) / 100, y: Math.round(camPos.y * 100) / 100, z: Math.round(camPos.z * 100) / 100 },
         posters: posterOrder.map(id => ({ id, x: posterById.get(id)?.x, stationX: posterById.get(id)?.stationX, texLoaded: posterById.get(id)?.texLoaded })),
         drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles,
         webgl: !!renderer.getContext(), gender: avatarGender, contextLostCount,
@@ -1577,12 +1779,16 @@ export function createAcademyScene(container, opts = {}) {
         walkTextures: Object.fromEntries(CHAR_VIEWS.map(v => [v, !!walkFrameTex(avatarGender === '남' ? 'boy' : 'girl', v, 1)])),
       };
     },
-    teleport(x) { state.x = clamp(x, X_MIN, X_MAX); state.targetX = null; state.camX = state.x; state.vx = 0; state.suppress.clear(); },
+    teleport(x) { state.x = clamp(x, X_MIN, X_MAX); state.targetX = null; state.camX = state.x; state.camFocus = state.x; state.vx = 0; state.suppress.clear(); },
     // 복도 처음(입구)으로: 위치·카메라·시선·걸음 상태를 초기값으로 되돌린다
     resetToStart() {
       state.x = START_X;
       state.targetX = null;
       state.camX = START_X;
+      state.camFocus = START_X;
+      state.camOrbit = 0;
+      state.camOrbitTarget = 0;
+      opts.onViewChange?.(false);
       state.vx = 0;
       state.phase = 0;
       state.walkAmt = 0;
