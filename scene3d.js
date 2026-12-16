@@ -860,8 +860,16 @@ export function createAcademyScene(container, opts = {}) {
      교육영상 벽(-Z)과 마주 보는 +Z 벽에 사진 액자를 나란히 건다.
      액자 앞면은 복도 안쪽(-Z)을 향하므로, 시점이 반대편으로 돌아가면 사진이 정면으로 보인다. */
   const ART_WALL_Z = WZ + 0.02;      // 액자를 붙이는 벽 안쪽 면(z ≈ 3.22)
-  const ART_Y = 2.08;                // 액자 중심 높이
-  const ART_MAX = 12;
+  const ART_Y = 2.08;                // 1줄일 때 액자 중심 높이
+  /* 다단 배치 — 12점까지는 기존 1줄, 13점부터는 2단, 25점부터는 3단으로 위·아래로 이어 걸고
+     한 줄에 들어가지 않으면 가로 열을 늘린 뒤 필요하면 단을 더 늘린다. */
+  const ART_SINGLE_MAX = 12;
+  const ART_ROW_TOP = 3.44;          // 천장(3.5) 아래 여유
+  const ART_ROW_BOTTOM = 1.20;       // 의자레일(1.115) 위 여유
+  const ART_FRAME_TOP = 0.76;        // 액자 중심에서 화상 조명 꼭대기까지
+  const ART_FRAME_BOTTOM = -0.90;    // 액자 중심에서 제목 명판 아래까지
+  const ART_UNIT_H = ART_FRAME_TOP - ART_FRAME_BOTTOM;
+  const ART_SPAN_MULTI = 27;         // 다단일 때 가로로 펼치는 전체 폭
   const artBandRoot = new THREE.Group();   // 액자 뒤 갤러리 밴드
   scene.add(artBandRoot);
   const ART_DEFAULT = [
@@ -1029,8 +1037,9 @@ export function createAcademyScene(container, opts = {}) {
     halo.position.z = 0.02;
     grp.add(halo);
 
-    const hit = new THREE.Mesh(new THREE.PlaneGeometry(1.72, 1.94), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
-    hit.position.set(0, -0.42, 0.16);
+    // 클릭·호버 판 — 액자와 명판만 덮게 해 이웃한 단의 액자와 겹치지 않게 한다
+    const hit = new THREE.Mesh(new THREE.PlaneGeometry(1.74, 1.60), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
+    hit.position.set(0, -0.13, 0.16);
     hit.userData.artId = def.id;
     grp.add(hit);
 
@@ -1102,7 +1111,7 @@ export function createAcademyScene(container, opts = {}) {
   }
 
   function syncPhotos(list) {
-    const defs = [...ART_DEFAULT, ...(Array.isArray(list) ? list : [])].slice(0, ART_MAX);
+    const defs = [...ART_DEFAULT, ...(Array.isArray(list) ? list : [])];
     for (const [id, e] of [...artById]) {
       if (!defs.some(d => d.id === id)) {
         artRoot.remove(e.grp);
@@ -1133,22 +1142,74 @@ export function createAcademyScene(container, opts = {}) {
       artById.set(def.id, e);
     }
     artOrder = defs.map(d => d.id);
-    // 반대편(+Z) 벽에 액자를 나란히 건다 — 어느 위치에서 시점을 돌려도 가까운 액자가 보이도록 넓게 펼친다
-    const n = artOrder.length;
-    const spacing = n > 1 ? clamp(25 / (n - 1), 2.15, 7.2) : 0;
-    artOrder.forEach((id, i) => {
-      const e = artById.get(id);
-      if (!e) return;
-      const x = n === 1 ? 0 : -spacing * (n - 1) / 2 + spacing * i;
-      e.grp.position.set(x, ART_Y, ART_WALL_Z);
-      e.x = x;
-    });
-    layoutArtBand(n, spacing);
+    layoutArt();
   }
 
-  /* 액자 뒤에 깔리는 갤러리 밴드 — 벽이 허전하지 않게, 액자 높이에 맞춰 딥그린 띠를 두른다 */
+  /* 액자 수에 맞춰 1줄 ↔ 위·아래 다단으로 배치한다. 액자·명판·조명을 단위 크기 그대로 통째로
+     축소해 어느 단에서도 서로 겹치지 않고 벽면 안에 들어오게 한다. */
+  function artRowMetrics(rows) {
+    const avail = ART_ROW_TOP - ART_ROW_BOTTOM;
+    // 단 수가 아주 많아져도 틈새와 액자를 함께 줄여 벽면 안에서 계속 겹치지 않게 한다
+    const gap = rows <= 2 ? 0.16 : rows === 3 ? 0.12 : Math.min(0.10, avail * 0.2 / (rows - 1));
+    const scale = (avail - (rows - 1) * gap) / (rows * ART_UNIT_H);
+    return { gap, scale, step: ART_UNIT_H * scale + gap };
+  }
+
+  /* 액자를 통째로 축소하면 벽 쪽 z도 같이 줄어 밴드 뒤로 숨는다 — 앞면이 늘 같은 평면에 오도록 앞으로 당긴다 */
+  function artMountZ(scale) {
+    return ART_WALL_Z - (1 - scale) * 0.0755;
+  }
+
+  function layoutArt() {
+    const n = artOrder.length;
+    if (!n) { layoutArtBand(0, 1); return; }
+
+    if (n <= ART_SINGLE_MAX) {
+      // 기존 1줄 배치 그대로 — 어느 위치에서 시점을 돌려도 가까운 액자가 보이도록 넓게 펼친다
+      const spacing = n > 1 ? clamp(25 / (n - 1), 2.15, 7.2) : 0;
+      artOrder.forEach((id, i) => {
+        const e = artById.get(id);
+        if (!e) return;
+        const x = n === 1 ? 0 : -spacing * (n - 1) / 2 + spacing * i;
+        e.grp.position.set(x, ART_Y, artMountZ(1));
+        e.grp.scale.setScalar(1);
+        e.x = x; e.y = ART_Y; e.row = 0; e.baseScale = 1;
+      });
+      layoutArtBand(n, 1);
+      return;
+    }
+
+    // 13점~24점은 2단, 25점 이상은 3단부터 시작해 가로 자리가 모자라면 단을 더 늘린다
+    let rows = n <= ART_SINGLE_MAX * 2 ? 2 : 3;
+    let m = artRowMetrics(rows);
+    const maxColsFor = (met) => Math.max(1, Math.floor(ART_SPAN_MULTI / (1.62 * met.scale + 0.24)) + 1);
+    while (n > rows * maxColsFor(m)) { rows++; m = artRowMetrics(rows); }
+
+    const cols = Math.ceil(n / rows);
+    const minSpacing = 1.62 * m.scale + 0.24;
+    const spacing = cols > 1 ? clamp(ART_SPAN_MULTI / (cols - 1), minSpacing, 7.2) : 0;
+    const base = Math.floor(n / rows), extra = n % rows;
+    let idx = 0;
+    for (let r = 0; r < rows; r++) {
+      const count = base + (r < extra ? 1 : 0);
+      const y = ART_ROW_TOP - ART_FRAME_TOP * m.scale - r * m.step;
+      for (let j = 0; j < count; j++) {
+        const id = artOrder[idx++];
+        const e = artById.get(id);
+        if (!e) continue;
+        const x = count === 1 ? 0 : (j - (count - 1) / 2) * spacing;
+        e.grp.position.set(x, y, artMountZ(m.scale));
+        e.grp.scale.setScalar(m.scale);
+        e.x = x; e.y = y; e.row = r; e.baseScale = m.scale;
+      }
+    }
+    layoutArtBand(n, rows);
+  }
+
+  /* 액자 뒤에 깔리는 갤러리 밴드 — 벽이 허전하지 않게, 액자 높이에 맞춰 은은한 띠를 두른다 */
   let artBand = null;
-  function layoutArtBand(n, spacing) {
+  const ART_BAND_BASE_H = 1.82;
+  function layoutArtBand(n, rows) {
     if (!n) { if (artBand) artBand.visible = false; return; }
     // 밴드는 액자 수와 상관없이 창문 사이 전체 벽을 덮어, 벽의 일부로 읽히게 한다
     const len = 32;
@@ -1156,30 +1217,36 @@ export function createAcademyScene(container, opts = {}) {
       artBand = new THREE.Group();
       const matBand = new THREE.MeshStandardMaterial({ color: 0xcdbb9c, roughness: 0.88, envMapIntensity: 0.2 });
       const matTrim = new THREE.MeshStandardMaterial({ color: 0xd8b46c, roughness: 0.42, metalness: 0.55, envMapIntensity: 0.7 });
-      const panel = new THREE.Mesh(new THREE.BoxGeometry(1, 1.82, 0.02), matBand);
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(1, ART_BAND_BASE_H, 0.02), matBand);
       panel.name = 'panel';
       const trimT = new THREE.Mesh(new THREE.BoxGeometry(1, 0.035, 0.03), matTrim);
       trimT.name = 'trimT';
       const trimB = new THREE.Mesh(new THREE.BoxGeometry(1, 0.035, 0.03), matTrim);
       trimB.name = 'trimB';
-      const trimL = new THREE.Mesh(new THREE.BoxGeometry(0.035, 1.82, 0.03), matTrim);
+      const trimL = new THREE.Mesh(new THREE.BoxGeometry(0.035, ART_BAND_BASE_H, 0.03), matTrim);
       trimL.name = 'trimL';
-      const trimR = new THREE.Mesh(new THREE.BoxGeometry(0.035, 1.82, 0.03), matTrim);
+      const trimR = new THREE.Mesh(new THREE.BoxGeometry(0.035, ART_BAND_BASE_H, 0.03), matTrim);
       trimR.name = 'trimR';
       artBand.add(panel, trimT, trimB, trimL, trimR);
       artBandRoot.add(artBand);
     }
     artBand.visible = true;
-    artBand.position.set(0, 2.05, ART_WALL_Z - 0.03);
+    // 1줄일 때는 기존 밴드(1.14~2.96) 그대로, 다단이면 천장 직전까지 밴드를 높여 윗줄을 감싼다
+    const bottom = 1.14;
+    const top = rows > 1 ? Math.min(CH - 0.03, ART_ROW_TOP + 0.02) : 2.96;
+    const h = top - bottom;
+    artBand.position.set(0, (top + bottom) / 2, ART_WALL_Z - 0.03);
     const panel = artBand.getObjectByName('panel');
     const trimT = artBand.getObjectByName('trimT');
     const trimB = artBand.getObjectByName('trimB');
     const trimL = artBand.getObjectByName('trimL');
     const trimR = artBand.getObjectByName('trimR');
-    panel.scale.x = len;
+    const sy = h / ART_BAND_BASE_H;
+    panel.scale.set(len, sy, 1);
     trimT.scale.x = len; trimB.scale.x = len;
-    trimT.position.set(0, 0.91, 0.008);
-    trimB.position.set(0, -0.91, 0.008);
+    trimT.position.set(0, h / 2, 0.008);
+    trimB.position.set(0, -h / 2, 0.008);
+    trimL.scale.y = sy; trimR.scale.y = sy;
     trimL.position.set(-len / 2 + 0.012, 0, 0.008);
     trimR.position.set(len / 2 - 0.012, 0, 0.008);
   }
@@ -1694,7 +1761,8 @@ export function createAcademyScene(container, opts = {}) {
       }
       const on = id === state.hoverArt;
       e.halo.material.opacity = damp(e.halo.material.opacity, on ? 0.55 : 0, 8, dt);
-      const sc = damp(e.grp.scale.x, on ? 1.03 : 1, 8, dt);
+      const baseScale = e.baseScale || 1;
+      const sc = damp(e.grp.scale.x, baseScale * (on ? 1.03 : 1), 8, dt);
       e.grp.scale.setScalar(sc);
     }
     for (const id of posterOrder) {
@@ -1773,13 +1841,19 @@ export function createAcademyScene(container, opts = {}) {
       return {
         x: state.x, vx: state.vx, camX: state.camX, nearFilm: state.nearFilm,
         camOrbit: Math.round(state.camOrbit * 1000) / 1000, camOrbitTarget: Math.round(state.camOrbitTarget * 1000) / 1000,
+        hoverArt: state.hoverArt,
         camPos: { x: Math.round(camPos.x * 100) / 100, y: Math.round(camPos.y * 100) / 100, z: Math.round(camPos.z * 100) / 100 },
         posters: posterOrder.map(id => ({ id, x: posterById.get(id)?.x, stationX: posterById.get(id)?.stationX, texLoaded: posterById.get(id)?.texLoaded })),
         drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles,
         webgl: !!renderer.getContext(), gender: avatarGender, contextLostCount,
         yaw: state.yaw, posterLook: state.posterLook, walkAmt: state.walkAmt, view: avatarParts?.view || '',
         step: avatarParts?.step || 0,
-        art: artOrder.map((id) => ({ id, title: artById.get(id)?.title || '', x: Math.round((artById.get(id)?.x || 0) * 100) / 100 })),
+        art: artOrder.map((id) => {
+          const e = artById.get(id);
+          return { id, title: e?.title || '', x: Math.round((e?.x || 0) * 100) / 100,
+            y: Math.round((e?.y || 0) * 100) / 100, row: e?.row || 0,
+            scale: Math.round((e?.baseScale || 1) * 1000) / 1000 };
+        }),
         frame: (() => { const m = avatarParts?.mat?.map; const s = m && m.image && (m.image.currentSrc || m.image.src); return s ? String(s).split('/').pop() : ''; })(),
         walkTextures: Object.fromEntries(CHAR_VIEWS.map(v => [v, !!walkFrameTex(avatarGender === '남' ? 'boy' : 'girl', v, 1)])),
       };

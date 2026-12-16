@@ -743,7 +743,6 @@ const ART_BUILTIN = [
   { id: 'art-autumn', title: '가을 · 단풍 숲길', note: '만천초 사계절 갤러리' },
   { id: 'art-winter', title: '겨울 · 눈 내린 교정', note: '만천초 사계절 갤러리' },
 ];
-const MAX_PHOTOS = 8;
 /** photos: 관리자가 추가한 사진 { id, title, src(dataURL), remote, driveId, fileName } */
 let photos = [];
 const artDialog = $('artView');
@@ -824,7 +823,6 @@ function mergeServerPhotos(list) {
     if (!driveId) continue;
     const id = 'photo:' + driveId;
     if (photos.some((x) => x.id === id)) continue;
-    if (photos.length >= MAX_PHOTOS) break;
     photos.push({ id, title: (p.title || '사진').trim(), driveId, fileName: p.fileName || '', remote: true });
     added++;
   }
@@ -878,10 +876,6 @@ $('photoForm').addEventListener('submit', async (e) => {
   const btn = $('photoAddBtn');
   const files = [...(fileInput.files || [])];
   if (!files.length) { st.textContent = '사진 파일을 선택해 주세요.'; return; }
-  if (photos.length + files.length > MAX_PHOTOS) {
-    st.textContent = `사진은 모두 ${MAX_PHOTOS}장까지 걸어 둘 수 있어요. (지금 ${photos.length}장)`;
-    return;
-  }
   btn.disabled = true;
   let okCount = 0, localCount = 0;
   try {
