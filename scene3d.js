@@ -86,7 +86,7 @@ const NEAR_DIST = 1.3;
 const NEAR_Z = -0.8;          // 영상 벽(z=-3.2) 쪽으로 이만큼 다가가야 포스터 근접으로 본다
 const POSTER_STAND_Z = -1.55; // 포스터를 누르고 걸어갈 때 서는 자리
 const POSTER_Y = 1.8;
-const SPEED = 1.65;
+const SPEED = 2.45;
 
 /* ── 360° 시점 궤도 ──
    시점 각도 θ 는 0 ~ 2π 를 한 바퀴 도는 값이며, 카메라는 캐릭터 둘레를 따라
@@ -2096,8 +2096,8 @@ export function createAcademyScene(container, opts = {}) {
     return next;
   }
   function nudgeOrbit(dir) {
-    // dir>0 : ⟳ (사진 벽 → 입구 쪽으로 한 칸), dir<0 : ⟲ — 한 번에 90°, 360° 내내 이어집니다
-    const step = Math.PI / 2;
+    // dir>0 : ⟳, dir<0 : ⟲ — 한 번에 22.5°씩 조금씩 부드럽게 360° 회전
+    const step = Math.PI / 8;
     return setOrbitTarget(state.camOrbitTarget + (dir > 0 ? step : -step));
   }
   function toggleGallery() {
