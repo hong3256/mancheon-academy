@@ -51,12 +51,19 @@ Three.js(`three@0.160.0`) 기반 **진짜 3D(WebGL) 가상 교육원 복도**를
 2. (권장) 프로젝트 설정 → 스크립트 속성: `ADMIN_PIN = 0629` (없으면 기본값 `0629`), 기본 폴더 ID는 코드의 `FOLDER_ID = '1FWaaYzI4hnHStMMnjDdHkP-5ZtaELm6k'` 입니다. ID로 열지 못하면 이름 `mancheonedu` → `macheonedu` 순서로 찾고, 없으면 `mancheonedu` 폴더를 만듭니다.
 3. 배포 → 새 배포 → 유형 `웹 앱` / 다음 사용자로 실행 `나` / 액세스 권한 `모든 사용자` → 나온 `/exec` 주소를
    `🔐 관리자 → Google Drive 연동 → Apps Script URL` 에 저장합니다. (또는 `app.js`의 `SCRIPT_URL` 상수에 넣습니다.)
-4. 지원 동작 (v1.1.0)
-   - `GET ?action=ping` → `{ ok: true, version: "1.1.0", folder: {...} }`
-   - `GET ?action=list` → 폴더 안 모든 동영상 파일 목록(각 항목에 `campaignId` 포함). 아직 공개가 아니면 `ANYONE_WITH_LINK / VIEW` 로 자동 공유 설정.
-   - `POST { action:'adminCheck', pin }`, `{ action:'adminUpload', pin, ..., campaignId }` (폴더에 직접 업로드 + 설명에 `{ campaignId }` JSON 저장), `{ action:'adminSetCampaign', pin, id, campaignId }` (기존 영상의 회람 연결 변경), `{ action:'adminDelete', pin, id }` (휴지통으로 이동)
+4. 지원 동작 (v1.2.0)
+   - `GET ?action=ping` → `{ ok: true, version: "1.2.0", folder: {...} }`
+   - `GET ?action=list` → 폴더 안 모든 동영상 파일 목록(각 항목에 `campaignId` 포함) + `photos: [...]` 사진 목록(각 항목에 `driveFileId`·`url` 썸네일). 아직 공개가 아니면 `ANYONE_WITH_LINK / VIEW` 로 자동 공유 설정.
+   - `POST { action:'adminCheck', pin }`, `{ action:'adminUpload', pin, ..., campaignId }` (폴더에 직접 업로드 + 설명에 `{ campaignId }` JSON 저장), `{ action:'adminUploadPhoto', pin, title, fileName, mimeType, imageBase64 }` (사진 업로드 → `photos` 목록), `{ action:'adminSetCampaign', pin, id, campaignId }` (기존 영상의 회람 연결 변경), `{ action:'adminDelete', pin, id }` (영상·사진 모두 휴지통으로 이동)
 
-> 이미 배포한 Apps Script가 있으면 `Code.gs`(v1.1.0)를 붙여 넣고 **[배포 → 배포 관리 → 편집(연필) → 버전: 새 버전 → 배포]** 로 올리면 `/exec` 주소는 그대로이고 `campaignId` 가 목록에 내려옵니다.
+> 이미 배포한 Apps Script가 있으면 `Code.gs`(v1.2.0)를 붙여 넣고 **[배포 → 배포 관리 → 편집(연필) → 버전: 새 버전 → 배포]** 로 올리면 `/exec` 주소는 그대로이고 `campaignId`·`photos` 가 목록에 내려옵니다.
+
+## 3D 복도 구성
+
+- **교육영상 벽(`-Z`)** — 액자 포스터. 가까이 가면 영상이 열리고 회람서명으로 이어집니다.
+- **반대편 사진 갤러리(`z ≈ +1.5`, 높이 약 1m)** — 창가 쪽에 낮게 서는 사진 전시 스탠드. 기본 4점(만천초 사계절: 봄 벚꽃 교정 / 여름 푸른 운동장 / 가을 단풍 숲길 / 겨울 눈 내린 교정)은 `scene3d.js`의 Canvas 2D 그림이고, 관리자에서 올린 사진이 뒤에 이어 붙습니다(최대 12점). 클릭하면 큰 사진 감상 창이 열립니다(회람서명 연결 없음).
+- **캐릭터 걷기** — `char_{boy,girl}_{front,back,left,right}.png`(차렷) + `_w1`/`_w2`(발을 떼는 자세). 걷는 동안 상하 바운스와 같은 위상으로 `w1 → 차렷 → w2 → 차렷` 프레임이 바뀝니다.
+- **홈 버튼** — 상단 `🏠 홈`은 다른 사이트로 가지 않고, 교육원 복도 처음(입구)으로 캐릭터·카메라를 되돌립니다.
 
 > 참고: 사용자가 채팅으로 말한 `macheonedu` 는 오타이고 실제 폴더 이름은 `mancheonedu` 입니다. 코드는 두 이름 모두 대비합니다.
 

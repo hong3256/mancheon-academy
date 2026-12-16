@@ -27,7 +27,7 @@
       </div>
     </div>
     <div class="top-actions">
-      <a href="https://hong3256.github.io/mancheon-apps/" class="ghost-btn" style="text-decoration:none">🏠 홈</a>
+      <button id="homeBtn" type="button" class="ghost-btn">🏠 홈</button>
       <button id="refreshBtn" type="button" class="ghost-btn" onclick="location.reload()">🔄 새로고침</button>
       <span class="user-chip" id="userChip" hidden><span class="user-dot"></span><b id="userNameLabel"></b><span class="user-nim"> 님</span></span>
       <button id="renameBtn" type="button" class="ghost-btn" hidden>이름 바꾸기</button>
@@ -112,6 +112,20 @@
   </form>
 </div>
 
+<!-- 사진 감상 (반대편 갤러리) -->
+<dialog id="artView" class="watch-dialog art-dialog" aria-labelledby="artTitle">
+  <div class="watch-card">
+    <button class="close-btn" data-close="artView" type="button" aria-label="닫기">✕</button>
+    <div class="watch-head">
+      <span class="tag">🖼️ 사진 갤러리</span>
+      <h2 id="artTitle"></h2>
+      <p id="artMeta" class="watch-meta"></p>
+    </div>
+    <div class="art-frame"><img id="artImg" alt=""></div>
+    <p class="muted small">만천초 사계절 갤러리 — 그냥 구경하는 사진입니다. 닫기를 누르면 복도로 돌아갑니다.</p>
+  </div>
+</dialog>
+
 <!-- 영상 시청 -->
 <dialog id="watch" class="watch-dialog" aria-labelledby="filmTitle">
   <div class="watch-card" id="watchCard">
@@ -182,13 +196,33 @@
         </label>
         <p class="muted small">연결한 회람은 시청을 마치면 그 회람 회람서명 화면으로 이어집니다. '연결 안 함'은 시청 완료만 기록합니다.</p>
         <p id="campaignState" class="muted small" role="status">회람 목록을 확인하고 있어요…</p>
-        <div class="tools"><button type="button" id="reloadCampaigns">회람 목록 새로고침</button></div>
         <p id="uploadStatus" class="upload-status" role="status"></p>
         <div class="tools"><button type="submit" class="primary" id="submitMedia">포스터 등록</button></div>
       </form>
 
+      <form id="photoForm" novalidate>
+        <h3>🖼️ 사진 갤러리 추가</h3>
+        <p class="muted small">복도 반대편(창가 쪽) 사진 갤러리 스탠드에 사진을 걸어 둡니다. 클릭하면 크게 볼 수 있어요.</p>
+        <div class="grid-2">
+          <label class="field">사진 제목
+            <input id="photoTitle" type="text" maxlength="40" autocomplete="off" placeholder="예: 2026 가을 운동회">
+          </label>
+          <label class="field">사진 파일
+            <input id="photoFile" type="file" accept="image/*" multiple>
+          </label>
+        </div>
+        <p id="photoStatus" class="upload-status" role="status"></p>
+        <div class="tools"><button type="submit" class="primary" id="photoAddBtn">사진 추가</button></div>
+        <ul id="adminPhotoList" class="admin-list"></ul>
+      </form>
+
+      <div class="tools"><button type="button" id="reloadCampaigns">회람 목록 새로고침</button></div>
+
       <h3>전시 중인 영상</h3>
       <ul id="adminList" class="admin-list"></ul>
+      <div class="tools" id="restoreHiddenWrap" hidden>
+        <button type="button" id="restoreHidden">↩️ 숨긴 기본 영상 다시 보이기</button>
+      </div>
 
       <a class="admin-link" id="signShortcut" href="https://hong3256.github.io/mancheon-edu/" target="_blank" rel="noopener">✍️ 만천초 회람서명 바로가기</a>
     </div>

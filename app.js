@@ -14,6 +14,7 @@ const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzq_N3kIVRN9MCp56nHY
 const SCRIPT_URL_KEY = 'mancheon-academy-script-url';
 const PROFILE_KEY = 'mancheon-academy-profile-v1';
 const WATCHED_KEY = 'mancheon-academy-watched-v1';
+const HIDDEN_KEY = 'mancheon-academy-hidden-v1';   // 관리자가 이 기기에서 숨긴 기본 내장 영상
 const CAMPAIGN_KEY = 'mancheon-academy-campaigns-v1';
 /* 기본 내장 영상의 기본 회람 연결 (관리자가 바꾼 선택값이 항상 우선) */
 const DEFAULT_CAMPAIGN = { committee: '2026-safety-01' };
@@ -41,6 +42,21 @@ for (const b of BASE_VIDEOS) {
 const videos = new Map();
 const order = [];
 for (const b of BASE_VIDEOS) { videos.set(b.id, { ...b }); order.push(b.id); }
+
+/* 이 기기에서 숨긴 기본 영상 (관리자 화면에서 복구 가능) */
+let hiddenBase = new Set();
+try {
+  const h = JSON.parse(localStorage.getItem(HIDDEN_KEY) || '[]');
+  if (Array.isArray(h)) hiddenBase = new Set(h.filter((id) => BASE_VIDEOS.some((b) => b.id === id)));
+} catch (e) { /* ignore */ }
+function persistHiddenBase() {
+  try { localStorage.setItem(HIDDEN_KEY, JSON.stringify([...hiddenBase])); } catch (e) { /* ignore */ }
+}
+for (const id of hiddenBase) {
+  const i = order.indexOf(id);
+  if (i >= 0) order.splice(i, 1);
+  videos.delete(id);
+}
 
 const state = { profile: { name: '', job: '행정직', gender: '여' } };
 try {
@@ -508,7 +524,7 @@ const MOVE_KEYS = {
   ArrowLeft: -1, ArrowDown: -1, a: -1, A: -1, s: -1, S: -1,
 };
 function inputBlocked(e) {
-  if (!entered || entryOpen || watchDialog.open || adminDialog.open) return true;
+  if (!entered || entryOpen || watchDialog.open || adminDialog.open || artDialog.open) return true;
   const t = e && e.target;
   if (t && ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName)) return true;
   return false;
@@ -559,12 +575,14 @@ async function bootScene() {
   try {
     scene = createAcademyScene($('scene'), {
       onOpenFilm: (id) => openFilm(id),
+      onOpenArt: (id) => openArt(id),
       onNearPoster: (id) => { nearFilm = id; updateNearHint(); },
       onWalkToFilm: () => { if (nearFilm) { nearFilm = null; updateNearHint(); } },
       isBlocked: () => watchDialog.open || adminDialog.open || !entered || entryOpen,
     });
     window.__academy = scene;
     if (state.profile.name) scene.setProfile(state.profile);
+    syncGallery();
     refreshScenePosters();
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     await new Promise((r) => setTimeout(r, 350));
@@ -658,6 +676,7 @@ async function loadServerList(quiet) {
       else if (r === 'dup') dup++;
     }
     serverVideoCount = list.length;
+    if (Array.isArray(res.photos)) mergeServerPhotos(res.photos);
     setServer(`서버 연결됨 · Drive 영상 ${list.length}편 확인` +
       (added ? ` · 새로 전시한 영상 ${added}편` : '') +
       (dup ? ` · 기본 3편과 겹쳐 제외 ${dup}편` : ''));
@@ -672,22 +691,229 @@ async function loadServerList(quiet) {
 /* ───────────── 로컬(IndexedDB) 추가 영상 ───────────── */
 const mediaDB = new Promise((resolve, reject) => {
   try {
-    const r = indexedDB.open('mancheon-academy-videos', 1);
-    r.onupgradeneeded = () => r.result.createObjectStore('videos', { keyPath: 'id' });
+    const r = indexedDB.open('mancheon-academy-videos', 2);
+    r.onupgradeneeded = () => {
+      const db = r.result;
+      if (!db.objectStoreNames.contains('videos')) db.createObjectStore('videos', { keyPath: 'id' });
+      if (!db.objectStoreNames.contains('photos')) db.createObjectStore('photos', { keyPath: 'id' });
+    };
     r.onsuccess = () => resolve(r.result);
     r.onerror = () => reject(r.error);
   } catch (e) { reject(e); }
 });
 mediaDB.catch(() => {});
-async function tx(mode, fn) {
+async function txStore(store, mode, fn) {
   const db = await mediaDB;
   return new Promise((resolve, reject) => {
-    const t = db.transaction('videos', mode);
-    const q = fn(t.objectStore('videos'));
+    const t = db.transaction(store, mode);
+    const q = fn(t.objectStore(store));
     t.oncomplete = () => resolve(q ? q.result : undefined);
     t.onerror = () => reject(t.error);
     t.onabort = () => reject(t.error);
   });
+}
+async function tx(mode, fn) { return txStore('videos', mode, fn); }
+
+/* ───────────── 반대편 사진 갤러리 (구경용) ───────────── */
+const ART_BUILTIN = [
+  { id: 'art-spring', title: '봄 · 벚꽃 교정', note: '만천초 사계절 갤러리' },
+  { id: 'art-summer', title: '여름 · 푸른 운동장', note: '만천초 사계절 갤러리' },
+  { id: 'art-autumn', title: '가을 · 단풍 숲길', note: '만천초 사계절 갤러리' },
+  { id: 'art-winter', title: '겨울 · 눈 내린 교정', note: '만천초 사계절 갤러리' },
+];
+const MAX_PHOTOS = 8;
+/** photos: 관리자가 추가한 사진 { id, title, src(dataURL), remote, driveId, fileName } */
+let photos = [];
+const artDialog = $('artView');
+const artImg = $('artImg');
+
+function photoSrc(p) {
+  if (!p) return '';
+  if (p.driveId) return 'https://drive.google.com/thumbnail?id=' + encodeURIComponent(p.driveId) + '&sz=w1280';
+  return p.src || '';
+}
+function allArt() {
+  return [...ART_BUILTIN, ...photos.map((p) => ({ id: p.id, title: p.title || '사진', note: '추가된 사진' }))];
+}
+function syncGallery() {
+  if (!scene) return;
+  scene.syncPhotos(photos.map((p) => ({ id: p.id, title: p.title || '사진', src: p.src || '' })));
+  renderAdminPhotoList();
+}
+function openArt(id) {
+  const meta = allArt().find((a) => a.id === id);
+  if (!meta) return;
+  const photo = photos.find((p) => p.id === id);
+  let src = '';
+  if (photo) src = photoSrc(photo);
+  else src = (scene && scene.getArtImage(id)) || '';
+  artImg.src = src;
+  $('artTitle').textContent = meta.title;
+  $('artMeta').textContent = meta.note || '';
+  if (!artDialog.open) artDialog.showModal();
+}
+artDialog.addEventListener('close', () => { artImg.removeAttribute('src'); });
+
+function renderAdminPhotoList() {
+  const ul = $('adminPhotoList');
+  if (!ul) return;
+  ul.replaceChildren();
+  for (const p of photos) {
+    const li = document.createElement('li');
+    const info = document.createElement('span');
+    const b = document.createElement('b'); b.textContent = p.title || '사진';
+    const sm = document.createElement('small');
+    sm.textContent = p.driveId ? 'Google Drive 사진' : '이 기기 사진';
+    info.append(b, sm);
+    li.append(info);
+    const del = document.createElement('button');
+    del.type = 'button'; del.className = 'danger'; del.textContent = '삭제';
+    del.setAttribute('aria-label', (p.title || '사진') + ' 삭제');
+    del.addEventListener('click', () => removePhoto(p.id));
+    li.append(del);
+    ul.append(li);
+  }
+}
+
+function addPhoto(row) {
+  if (!row || !row.id) return;
+  if (photos.some((p) => p.id === row.id)) return;
+  photos.push(row);
+}
+
+async function loadLocalPhotos() {
+  try {
+    const rows = await txStore('photos', 'readonly', (s) => s.getAll());
+    if (Array.isArray(rows) && rows.length) {
+      for (const r of rows) addPhoto({ id: r.id, title: r.title, src: r.src, fileName: r.fileName || '' });
+      if (scene) syncGallery();
+    }
+  } catch (e) { /* IndexedDB 불가 시 무시 */ }
+}
+
+/** 서버(?action=list)가 내려준 photos 목록 중 아직 없는 사진만 추가 (중복·기기 사진은 그대로 둠) */
+function mergeServerPhotos(list) {
+  if (!Array.isArray(list)) return;
+  let added = 0;
+  for (const p of list) {
+    const driveId = p.driveFileId || p.id;
+    if (!driveId) continue;
+    const id = 'photo:' + driveId;
+    if (photos.some((x) => x.id === id)) continue;
+    if (photos.length >= MAX_PHOTOS) break;
+    photos.push({ id, title: (p.title || '사진').trim(), driveId, fileName: p.fileName || '', remote: true });
+    added++;
+  }
+  if (added) { if (scene) syncGallery(); else renderAdminPhotoList(); }
+}
+
+/** 올린 사진을 최대 1280px JPEG로 줄여 보관 (빠른 표시·용량 절약) */
+function downscaleImage(file, maxSide = 1280, quality = 0.82) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const c = document.createElement('canvas');
+        c.width = w; c.height = h;
+        c.getContext('2d').drawImage(img, 0, 0, w, h);
+        resolve(c.toDataURL('image/jpeg', quality));
+      } catch (e) { reject(e); } finally { URL.revokeObjectURL(url); }
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('사진을 읽지 못했어요.')); };
+    img.src = url;
+  });
+}
+
+async function uploadPhotoToServer(title, dataUrl, fileName) {
+  const url = scriptUrl();
+  if (!url) return null;
+  try {
+    const res = await fetchJson(url, {
+      method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({
+        action: 'adminUploadPhoto', pin: ADMIN_PIN, title, fileName,
+        mimeType: 'image/jpeg', imageBase64: String(dataUrl).replace(/^data:[^,]*,/, ''),
+      }),
+    });
+    if (!res || res.ok !== true) throw new Error(res && res.message ? res.message : '사진을 올리지 못했어요.');
+    return res.photo || null;
+  } catch (e) {
+    return { error: e && e.message ? e.message : '오류' };
+  }
+}
+
+$('photoForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const titleInput = $('photoTitle');
+  const fileInput = $('photoFile');
+  const st = $('photoStatus');
+  const btn = $('photoAddBtn');
+  const files = [...(fileInput.files || [])];
+  if (!files.length) { st.textContent = '사진 파일을 선택해 주세요.'; return; }
+  if (photos.length + files.length > MAX_PHOTOS) {
+    st.textContent = `사진은 모두 ${MAX_PHOTOS}장까지 걸어 둘 수 있어요. (지금 ${photos.length}장)`;
+    return;
+  }
+  btn.disabled = true;
+  let okCount = 0, localCount = 0;
+  try {
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      if (!/^image\//.test(file.type || '')) { st.textContent = '이미지 파일만 올릴 수 있어요.'; continue; }
+      st.textContent = `사진을 줄여 저장하는 중이에요… (${i + 1}/${files.length})`;
+      const dataUrl = await downscaleImage(file);
+      const title = (files.length === 1 ? titleInput.value.trim() : '') || cleanTitleFromFile(file.name) || '사진';
+      const localId = 'photo-local:' + crypto.randomUUID();
+      const server = await uploadPhotoToServer(title, dataUrl, file.name || (title + '.jpg'));
+      if (server && server.driveFileId) {
+        addPhoto({ id: 'photo:' + server.driveFileId, title: server.title || title, driveId: server.driveFileId, fileName: server.fileName || file.name, src: dataUrl });
+        try { await txStore('readwrite', (s) => s.put({ id: 'photo:' + server.driveFileId, title: server.title || title, src: dataUrl, fileName: file.name })); } catch (e2) { /* 캐시 저장 실패 무시 */ }
+      } else {
+        addPhoto({ id: localId, title, src: dataUrl, fileName: file.name });
+        try { await txStore('readwrite', (s) => s.put({ id: localId, title, src: dataUrl, fileName: file.name })); } catch (e2) { /* 무시 */ }
+        localCount++;
+      }
+      okCount++;
+      syncGallery();
+    }
+    st.textContent = okCount
+      ? (localCount
+        ? `${okCount}장을 갤러리에 걸었어요. 서버에 연결되지 않은 ${localCount}장은 이 기기에만 저장했어요.`
+        : `${okCount}장을 Google Drive 'mancheonedu' 폴더에 올리고 복도 갤러리에 걸었어요.`)
+      : '사진을 추가하지 못했어요.';
+    $('photoForm').reset();
+  } catch (err) {
+    st.textContent = '사진을 추가하지 못했어요: ' + (err && err.message ? err.message : '오류');
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+async function removePhoto(id) {
+  const p = photos.find((x) => x.id === id);
+  if (!p) return;
+  if (!confirm('「' + (p.title || '사진') + '」 사진을 갤러리에서 삭제할까요?')) return;
+  if (p.driveId) {
+    const url = scriptUrl();
+    if (!url) { alert('서버 주소가 없어 Drive 사진을 삭제하지 못했어요.'); return; }
+    try {
+      const res = await fetchJson(url, {
+        method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action: 'adminDelete', pin: ADMIN_PIN, id: p.driveId }),
+      });
+      if (!res || res.ok !== true) throw new Error(res && res.message ? res.message : '삭제하지 못했어요.');
+    } catch (e) {
+      alert('Drive 사진을 삭제하지 못했어요: ' + (e && e.message ? e.message : '오류'));
+      return;
+    }
+  }
+  try { await txStore('readwrite', (s) => s.delete(id)); } catch (e) { /* 무시 */ }
+  photos = photos.filter((x) => x.id !== id);
+  syncGallery();
 }
 
 function addLocalFilm(row) {
@@ -762,6 +988,18 @@ function fileToBase64(file) {
   });
 }
 
+/* ───────────── 홈: 교육원 복도 처음(입구)으로 ───────────── */
+function goHome() {
+  if (watchDialog.open) watchDialog.close();
+  if (adminDialog.open) adminDialog.close();
+  if (entryOpen) { entryOverlay.hidden = true; entryOpen = false; }
+  nearFilm = null;
+  updateNearHint();
+  if (scene) scene.resetToStart();
+  else window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+$('homeBtn').addEventListener('click', goHome);
+
 /* ───────────── 관리자 ───────────── */
 $('adminBtn').addEventListener('click', () => {
   $('adminPin').value = '';
@@ -783,6 +1021,7 @@ function unlockAdmin() {
   $('adminPanel').hidden = false;
   $('scriptUrlInput').value = scriptUrl();
   renderAdminList();
+  renderAdminPhotoList();
   updateUploadHelp();
   loadServerList(true);
   loadEduCampaigns(true);
@@ -932,13 +1171,34 @@ function renderAdminList() {
       const em = document.createElement('em'); em.textContent = '기본'; li.append(em);
     } else {
       const em = document.createElement('em'); em.textContent = f.remote ? 'Drive' : '이 기기'; li.append(em);
-      const del = document.createElement('button');
-      del.type = 'button'; del.className = 'danger'; del.textContent = '삭제';
-      del.addEventListener('click', () => removeFilm(id));
-      li.append(del);
     }
+    // 기본 내장 영상도 이 기기에서 숨길 수 있다(파일은 그대로 두고 복도에서만 가림)
+    const del = document.createElement('button');
+    del.type = 'button'; del.className = 'danger'; del.textContent = '삭제';
+    del.setAttribute('aria-label', f.title + ' 삭제');
+    del.addEventListener('click', () => removeFilm(id));
+    li.append(del);
     ul.append(li);
   }
+  const wrap = $('restoreHiddenWrap');
+  if (wrap) wrap.hidden = hiddenBase.size === 0;
+}
+
+$('restoreHidden').addEventListener('click', restoreHiddenBase);
+
+/* 숨겼던 기본 영상을 원래 순서로 되살린다 */
+function restoreHiddenBase() {
+  if (hiddenBase.size === 0) return;
+  const rest = order.filter((id) => !BASE_VIDEOS.some((b) => b.id === id));
+  order.length = 0;
+  for (const b of BASE_VIDEOS) {
+    if (!videos.has(b.id)) videos.set(b.id, { ...b });
+    order.push(b.id);
+  }
+  for (const id of rest) order.push(id);
+  hiddenBase.clear();
+  persistHiddenBase();
+  refreshAll();
 }
 
 function dropFilm(id) {
@@ -956,7 +1216,15 @@ function dropFilm(id) {
 
 async function removeFilm(id) {
   const f = videos.get(id);
-  if (!f || f.base) return;
+  if (!f) return;
+  if (f.base) {
+    // 기본 내장 영상: 서버·파일은 건드리지 않고 이 기기 화면에서만 숨긴다
+    if (!confirm('「' + f.title + '」 포스터를 복도에서 숨길까요?\n(관리자 화면에서 다시 보이게 할 수 있어요.)')) return;
+    hiddenBase.add(id);
+    persistHiddenBase();
+    dropFilm(id);
+    return;
+  }
   if (!confirm('「' + f.title + '」 포스터를 삭제할까요?')) return;
   if (f.remote) {
     const url = scriptUrl();
@@ -1050,6 +1318,7 @@ bootScene();
 renderChips();
 updateBadge();
 loadLocalVideos();
+loadLocalPhotos();
 loadServerList(true);
 loadEduCampaigns(true);
 
@@ -1057,6 +1326,8 @@ window.__academyApp = {
   getState: () => ({
     profile: { ...state.profile }, entered, nearFilm, order: [...order],
     watched: { ...watched }, scriptUrl: scriptUrl(), serverVideoCount,
+    photos: photos.map((p) => ({ id: p.id, title: p.title, driveId: p.driveId || '', hasSrc: !!p.src })),
   }),
   openFilm,
+  openArt,
 };

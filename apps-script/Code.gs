@@ -1,21 +1,25 @@
 /**
- * 만천초 영상 교육원 — Google Apps Script 백엔드 (v1.1.0)
+ * 만천초 영상 교육원 — Google Apps Script 빌드 (v1.2.0)
  * ------------------------------------------------------------------
  * Google Drive의 'mancheonedu' 폴더에 교직원이 올려 둔 영상 파일을
  * 그대로 목록(?action=list)으로 읽어 와 3D 복도에 자동으로 전시합니다.
+ * v1.2.0 부터는 같은 폴더의 사진 파일(image/*)도 함께 내려 복도 반대편
+ * 사진 갤러리 스탠드에 전시합니다.
  *
  * 기본 폴더: FOLDER_ID = 1FWaaYzI4hnHStMMnjDdHkP-5ZtaELm6k
  *  - 폴더 ID로 열지 못하면 이름 'mancheonedu' → 'macheonedu'(자칭 오타) 순서로
  *    폴더를 찾고, 그래도 없으면 'mancheonedu' 폴더를 새로 만듭니다.
  *
  * 지원 동작
- *  GET  ?action=ping   → { ok:true, version:'1.1.0', ... }
- *  GET  ?action=list   → { ok:true, version:'1.1.0', videos:[ { ..., campaignId } ] }
+ *  GET  ?action=ping   → { ok:true, version:'1.2.0', ... }
+ *  GET  ?action=list   → { ok:true, version:'1.2.0', videos:[ {..., campaignId} ], photos:[ {...} ] }
  *  POST { action:'adminCheck',  pin }
  *  POST { action:'adminUpload', pin, title, category, durationLabel, mimeType,
  *         fileName, posterDataUrl, videoBase64, campaignId }
+ *  POST { action:'adminUploadPhoto', pin, title, fileName, mimeType, imageBase64 }
+ *       → 사진을 'mancheonedu' 폴더에 올리고 ?action=list 의 photos 에 넣습니다
  *  POST { action:'adminSetCampaign', pin, id, campaignId }  → 영상에 연결할 회람 변경
- *  POST { action:'adminDelete', pin, id }   → 휴지통으로 이동
+ *  POST { action:'adminDelete', pin, id }   → (영상·사진 모두) 휴지통으로 이동
  *
  * 영상에 연결할 회람(campaignId)은 Drive 파일 설명에 JSON으로 저장합니다:
  *   file.setDescription(JSON.stringify({ campaignId: '2026-safety-01' }))
@@ -35,7 +39,7 @@
  *     올리면 /exec 주소는 그대로이고 새 기능이 적용됩니다.
  */
 
-var VERSION = '1.1.0';
+var VERSION = '1.2.0';
 
 /* 사용자 드라이브의 'mancheonedu' 폴더 (기본 폴더) */
 var FOLDER_ID = '1FWaaYzI4hnHStMMnjDdHkP-5ZtaELm6k';
@@ -54,6 +58,16 @@ var VIDEO_MIMES = {
   'video/x-matroska': true
 };
 
+var IMAGE_MIMES = {
+  'image/jpeg': true,
+  'image/jpg': true,
+  'image/png': true,
+  'image/webp': true,
+  'image/gif': true,
+  'image/heic': true,
+  'image/heif': true
+};
+
 /* ============================================================
  * 진입점
  * ============================================================ */
@@ -65,7 +79,7 @@ function doGet(e) {
       return ok_({ version: VERSION, folder: folderInfo_() });
     }
     if (action === 'list') {
-      return ok_({ version: VERSION, videos: listVideos_() });
+      return ok_({ version: VERSION, videos: listVideos_(), photos: listPhotos_() });
     }
     return fail_('UNKNOWN_ACTION', '알 수 없는 요청입니다: ' + action);
   } catch (err) {
@@ -80,9 +94,10 @@ function doPost(e) {
     if (!action) return fail_('BAD_REQUEST', 'action 값이 없습니다.');
 
     if (action === 'ping') return ok_({ version: VERSION, folder: folderInfo_() });
-    if (action === 'list') return ok_({ version: VERSION, videos: listVideos_() });
+    if (action === 'list') return ok_({ version: VERSION, videos: listVideos_(), photos: listPhotos_() });
     if (action === 'adminCheck') return adminCheck_(body);
     if (action === 'adminUpload') return adminUpload_(body);
+    if (action === 'adminUploadPhoto') return adminUploadPhoto_(body);
     if (action === 'adminSetCampaign') return adminSetCampaign_(body);
     if (action === 'adminDelete') return adminDelete_(body);
 
@@ -219,6 +234,50 @@ function listVideos_() {
 }
 
 /* ============================================================
+ * 사진 갤러리 — 폴더 안의 이미지 파일
+ * ============================================================ */
+function isImageFile_(file) {
+  var mime = String(file.getMimeType() || '').toLowerCase();
+  if (IMAGE_MIMES[mime]) return true;
+  var name = String(file.getName() || '').toLowerCase();
+  return /\.(jpe?g|png|webp|gif|heic|heif)$/.test(name);
+}
+
+function photoRow_(file) {
+  var id = file.getId();
+  var name = file.getName();
+  return {
+    id: 'photo:' + id,
+    driveFileId: id,
+    title: cleanTitle_(name),
+    fileName: name,
+    mimeType: file.getMimeType(),
+    createdAt: Utilities.formatDate(file.getDateCreated(), TZ, 'yyyy-MM-dd HH:mm:ss'),
+    url: 'https://drive.google.com/thumbnail?id=' + id + '&sz=w1280',
+    viewUrl: 'https://drive.google.com/file/d/' + id + '/view'
+  };
+}
+
+function listPhotos_() {
+  var folder = folder_();
+  var files = [];
+  var it = folder.getFiles();
+  while (it.hasNext()) {
+    var f = it.next();
+    try {
+      if (f.isTrashed()) continue;
+      if (!isImageFile_(f)) continue;
+      ensurePublic_(f);
+      files.push(f);
+    } catch (e) { /* 개별 파일 오류는 건너뜀 */ }
+  }
+  files.sort(function (a, b) { return a.getDateCreated().getTime() - b.getDateCreated().getTime(); });
+  var out = [];
+  for (var i = 0; i < files.length; i++) out.push(photoRow_(files[i]));
+  return out;
+}
+
+/* ============================================================
  * 관리자
  * ============================================================ */
 function adminCheck_(body) {
@@ -288,6 +347,41 @@ function adminUpload_(body) {
     driveFileId: fileId,
     driveUrl: 'https://drive.google.com/file/d/' + fileId + '/view'
   });
+}
+
+/** 관리자: 사진 파일을 'mancheonedu' 폴더에 올리고 photos 목록에 추가합니다. */
+function adminUploadPhoto_(body) {
+  if (!pinOk_(body)) return fail_('BAD_PIN', '비밀번호가 맞지 않습니다.');
+
+  var title = String(body.title || '').trim();
+  var fileName = String(body.fileName || (title + '.jpg')).trim();
+  var mimeType = String(body.mimeType || 'image/jpeg').trim();
+  var imageBase64 = String(body.imageBase64 || body.dataUrl || '');
+  if (!title) return fail_('BAD_REQUEST', '사진 제목이 없습니다.');
+  if (!imageBase64) return fail_('BAD_REQUEST', '사진 데이터가 없습니다.');
+  imageBase64 = imageBase64.replace(/^data:[^,]*,/, '');
+
+  var data;
+  try {
+    data = Utilities.base64Decode(imageBase64);
+  } catch (e) {
+    return fail_('BAD_REQUEST', '사진 데이터를 읽지 못했습니다.');
+  }
+  if (data.length > 12 * 1024 * 1024) {
+    return fail_('FILE_TOO_LARGE', '사진이 너무 큽니다. 12MB 이하로 줄여 주세요.');
+  }
+
+  var folder = folder_();
+  var blob = Utilities.newBlob(data, mimeType || 'image/jpeg', fileName);
+  var file = folder.createFile(blob);
+  try {
+    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  } catch (e) { /* 공유 설정이 막힌 조직도 있어 파일 생성은 유지 */ }
+  try { file.setDescription(JSON.stringify({ kind: 'photo', title: title })); } catch (e) { /* 무시 */ }
+
+  var row = photoRow_(file);
+  row.title = title;
+  return ok_({ photo: row, driveFileId: file.getId() });
 }
 
 /** 관리자: 기존 영상에 연결할 회람을 바꿉니다. */

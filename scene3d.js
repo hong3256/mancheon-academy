@@ -835,6 +835,258 @@ export function createAcademyScene(container, opts = {}) {
     if (p) p.ribbon.visible = !!watched;
   }
 
+  /* ────────────────────── 반대편 사진 갤러리 (낮은 아트 스탠드) ──────────────────────
+     교육영상 벽(-Z)과 마주 보는 창가 쪽(z ≈ +1.5)에 눈높이 아래로 낮게 서는
+     전시 스탠드. 카메라(z=2.68) 시야를 가리지 않도록 높이를 1.1m 안쪽으로 잡는다. */
+  const ART_Z = 1.5;
+  const ART_MAX = 12;
+  const ART_DEFAULT = [
+    { id: 'art-spring', title: '봄 · 벚꽃 교정', season: 'spring', note: '만천초 사계절 갤러리' },
+    { id: 'art-summer', title: '여름 · 푸른 운동장', season: 'summer', note: '만천초 사계절 갤러리' },
+    { id: 'art-autumn', title: '가을 · 단풍 숲길', season: 'autumn', note: '만천초 사계절 갤러리' },
+    { id: 'art-winter', title: '겨울 · 눈 내린 교정', season: 'winter', note: '만천초 사계절 갤러리' },
+  ];
+  const artById = new Map();
+  const artDataUrls = new Map();
+  let artOrder = [];
+  const artRoot = new THREE.Group();
+  scene.add(artRoot);
+
+  /* 계절 그림 — Canvas 2D로 그리는 따뜻한 수채화 풍경 */
+  function paintSeason(c, season) {
+    const W = c.width, H = c.height;
+    const g = c.getContext('2d');
+    const R = rng(season.length * 977 + 31);
+    const sky = {
+      spring: ['#cfe6f7', '#eaf3ea'], summer: ['#bfe2f2', '#e8f3d9'],
+      autumn: ['#f7dfc0', '#fbeccd'], winter: ['#dfe9f4', '#f4f7fb'],
+    }[season];
+    const grass = { spring: '#9ccf8a', summer: '#7fbe6d', autumn: '#d8a862', winter: '#e6edf3' }[season];
+    const leaf = {
+      spring: ['#f6c6d8', '#f9dbe6', '#efb3c8'], summer: ['#5f9e55', '#79b96b', '#4c8a49'],
+      autumn: ['#e08a3c', '#c85c34', '#eab551'], winter: ['#b9c6d2', '#cfdae3', '#a8b8c6'],
+    }[season];
+
+    const skyG = g.createLinearGradient(0, 0, 0, H * 0.75);
+    skyG.addColorStop(0, sky[0]); skyG.addColorStop(1, sky[1]);
+    g.fillStyle = skyG; g.fillRect(0, 0, W, H);
+
+    // 해 · 빛무리
+    const sunX = W * 0.74, sunY = H * 0.24;
+    const sunG = g.createRadialGradient(sunX, sunY, 0, sunX, sunY, W * 0.42);
+    sunG.addColorStop(0, season === 'winter' ? 'rgba(255,252,240,.92)' : 'rgba(255,245,205,.9)');
+    sunG.addColorStop(0.35, 'rgba(255,240,200,.32)');
+    sunG.addColorStop(1, 'rgba(255,240,200,0)');
+    g.fillStyle = sunG; g.fillRect(0, 0, W, H);
+
+    // 먼 산
+    for (const [yy, alpha, col] of [[0.60, 0.35, '#9fb9c8'], [0.66, 0.5, '#8fae9c']]) {
+      g.fillStyle = col; g.globalAlpha = alpha;
+      g.beginPath(); g.moveTo(0, H * yy);
+      for (let x = 0; x <= W; x += W / 40) {
+        g.lineTo(x, H * yy - Math.sin(x / W * Math.PI * (1.6 + R())) * H * 0.06 - H * 0.02 * R());
+      }
+      g.lineTo(W, H); g.lineTo(0, H); g.closePath(); g.fill();
+    }
+    g.globalAlpha = 1;
+
+    // 잔디 · 운동장
+    const groundY = H * 0.70;
+    const grd = g.createLinearGradient(0, groundY, 0, H);
+    grd.addColorStop(0, grass); grd.addColorStop(1, season === 'winter' ? '#dbe4ec' : '#7f9a5f');
+    g.fillStyle = grd; g.fillRect(0, groundY, W, H - groundY);
+    g.fillStyle = 'rgba(255,255,255,.18)';
+    g.beginPath(); g.ellipse(W * 0.5, H * 0.86, W * 0.45, H * 0.10, 0, 0, Math.PI * 2); g.fill();
+
+    // 학교 건물
+    const bx = W * 0.18, bw = W * 0.46, by = H * 0.44, bh = H * 0.27;
+    g.fillStyle = '#efe3cf'; g.fillRect(bx, by, bw, bh);
+    g.fillStyle = 'rgba(140,110,80,.28)'; g.fillRect(bx, by, bw, bh * 0.06);
+    g.fillStyle = '#b4603f';
+    g.beginPath(); g.moveTo(bx - W * 0.015, by); g.lineTo(bx + bw * 0.5, by - bh * 0.28); g.lineTo(bx + bw + W * 0.015, by); g.closePath(); g.fill();
+    for (let i = 0; i < 5; i++) for (let j = 0; j < 2; j++) {
+      g.fillStyle = season === 'winter' ? 'rgba(150,175,200,.85)' : 'rgba(120,150,170,.75)';
+      g.fillRect(bx + bw * (0.07 + i * 0.185), by + bh * (0.22 + j * 0.36), bw * 0.11, bh * 0.24);
+    }
+    g.fillStyle = 'rgba(90,70,55,.5)';
+    g.fillRect(bx + bw * 0.45, by + bh * 0.62, bw * 0.10, bh * 0.38);
+
+    // 나무 (뭉게뭉게한 잎)
+    function tree(cx, cy, scale) {
+      g.fillStyle = '#6b533b';
+      g.beginPath(); g.moveTo(cx - 3 * scale, cy); g.lineTo(cx + 3 * scale, cy);
+      g.lineTo(cx + 2 * scale, cy + 34 * scale); g.lineTo(cx - 2 * scale, cy + 34 * scale); g.closePath();
+      g.fill();
+      for (let k = 0; k < 16; k++) {
+        const a = R() * Math.PI * 2, rr = R() * 26 * scale;
+        const px = cx + Math.cos(a) * rr * 1.25, py = cy - 10 * scale + Math.sin(a) * rr * 0.85;
+        const rad = (10 + R() * 12) * scale;
+        const gr = g.createRadialGradient(px, py, 0, px, py, rad);
+        const col = leaf[Math.floor(R() * leaf.length)];
+        gr.addColorStop(0, col); gr.addColorStop(1, 'rgba(255,255,255,0)');
+        g.fillStyle = gr; g.beginPath(); g.arc(px, py, rad, 0, Math.PI * 2); g.fill();
+      }
+      if (season === 'spring' || season === 'winter') {
+        g.fillStyle = 'rgba(255,255,255,.55)';
+        for (let k = 0; k < 12; k++) {
+          g.beginPath(); g.arc(cx + (R() - .5) * 70 * scale, cy - 12 * scale + (R() - .5) * 44 * scale, 1 + R() * 2.4, 0, Math.PI * 2); g.fill();
+        }
+      }
+    }
+    tree(W * 0.10, H * 0.70, 1.35);
+    tree(W * 0.86, H * 0.72, 1.6);
+    tree(W * 0.68, H * 0.735, 0.9);
+
+    // 날리는 꽃푹 · 낙엽 · 눈송이
+    for (let k = 0; k < 70; k++) {
+      const x = R() * W, y = R() * H * 0.9;
+      g.fillStyle = season === 'autumn' ? leaf[Math.floor(R() * 3)] : 'rgba(255,255,255,.7)';
+      g.globalAlpha = 0.35 + R() * 0.5;
+      g.beginPath(); g.arc(x, y, 1 + R() * 2.6, 0, Math.PI * 2); g.fill();
+    }
+    g.globalAlpha = 1;
+
+    // 비녜트
+    const vg = g.createRadialGradient(W / 2, H / 2, H * 0.3, W / 2, H / 2, H * 0.95);
+    vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(60,45,30,.22)');
+    g.fillStyle = vg; g.fillRect(0, 0, W, H);
+  }
+
+  function artNamePlate(c, title) {
+    const g = c.getContext('2d');
+    g.clearRect(0, 0, c.width, c.height);
+    g.fillStyle = 'rgba(251,247,238,.96)'; roundRect(g, 0, 0, c.width, c.height, 10); g.fill();
+    g.strokeStyle = 'rgba(180,150,110,.55)'; g.lineWidth = 2; roundRect(g, 2, 2, c.width - 4, c.height - 4, 8); g.stroke();
+    g.fillStyle = '#5b4227'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    let size = 40;
+    g.font = `800 ${size}px "Malgun Gothic","Apple SD Gothic Neo",sans-serif`;
+    while (g.measureText(title).width > c.width - 26 && size > 18) { size -= 2; g.font = `800 ${size}px "Malgun Gothic","Apple SD Gothic Neo",sans-serif`; }
+    g.fillText(title, c.width / 2, c.height / 2);
+  }
+
+  function makeArtStand(def) {
+    const grp = new THREE.Group();
+    grp.userData.artId = def.id;
+    const matWood = new THREE.MeshStandardMaterial({ color: 0x8d6440, roughness: 0.5, metalness: 0.06, envMapIntensity: 0.4 });
+    const matBrass = new THREE.MeshStandardMaterial({ color: 0xc9a55f, roughness: 0.34, metalness: 0.65, envMapIntensity: 0.7 });
+
+    for (const sx of [-1, 1]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.94, 0.04), matWood);
+      post.position.set(sx * 0.36, 0.47, 0);
+      post.castShadow = true; grp.add(post);
+      const foot = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.04, 0.34), matWood);
+      foot.position.set(sx * 0.36, 0.02, 0.02);
+      foot.castShadow = true; grp.add(foot);
+    }
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.035, 0.045), matWood);
+    bar.position.set(0, 0.27, 0); grp.add(bar);
+
+    // 액자 + 작품 (카메라 바로 앞을 지날 때 부딪히는 인상을 줄이도록 작고 따뜻한 색으로)
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.60, 0.04),
+      new THREE.MeshStandardMaterial({ color: 0xd8c3a0, roughness: 0.62, metalness: 0.04, envMapIntensity: 0.3 }));
+    frame.position.set(0, 0.63, 0.02);
+    frame.rotation.x = -0.06;
+    frame.castShadow = false; grp.add(frame);
+
+    const imgMat = new THREE.MeshBasicMaterial({ toneMapped: false, color: 0xffffff });
+    const img = new THREE.Mesh(new THREE.PlaneGeometry(0.66, 0.50), imgMat);
+    img.position.set(0, 0.63, 0.044);
+    img.rotation.x = -0.06;
+    grp.add(img);
+
+    const lip = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.018, 0.045), matBrass);
+    lip.position.set(0, 0.318, 0.03); lip.rotation.x = -0.06; grp.add(lip);
+
+    const plateCanvas = makeCanvas(512, 96);
+    const plateTex = canvasTex(plateCanvas, { srgb: true, aniso });
+    artNamePlate(plateCanvas, def.title || '사진');
+    const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.078), new THREE.MeshBasicMaterial({ map: plateTex, transparent: true, toneMapped: false }));
+    plate.position.set(0, 0.27, 0.026);
+    grp.add(plate);
+
+    const hit = new THREE.Mesh(new THREE.PlaneGeometry(0.84, 0.98), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
+    hit.position.set(0, 0.50, 0.09);
+    hit.userData.artId = def.id;
+    grp.add(hit);
+
+    grp.rotation.y = -0.40;      // 카메라(복도 뒤쪽) 쪽으로 살짝 돌려 세운다
+    return { grp, img, imgMat, hit, plate, plateTex, plateCanvas, title: def.title };
+  }
+
+  function artTextureFor(def) {
+    // 내장 사계절 작품 — 켄버스 그림
+    const c = makeCanvas(720, 540);
+    paintSeason(c, def.season || 'spring');
+    artDataUrls.set(def.id, c.toDataURL('image/jpeg', 0.9));
+    return canvasTex(c, { srgb: true, aniso });
+  }
+
+  function loadArtImage(def) {
+    // 사용자 추가 사진 — dataURL/URL 그대로 텍스처로
+    const tex = new THREE.Texture();
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = aniso;
+    const img = new Image();
+    if (!/^data:/.test(def.src || '')) img.crossOrigin = 'anonymous';
+    img.onload = () => { tex.image = img; tex.needsUpdate = true; if (def.id) artDataUrls.set(def.id, def.src); };
+    img.onerror = () => { tex.image = null; };
+    img.src = def.src || '';
+    return tex;
+  }
+
+  function syncPhotos(list) {
+    const defs = [...ART_DEFAULT, ...(Array.isArray(list) ? list : [])].slice(0, ART_MAX);
+    for (const [id, e] of [...artById]) {
+      if (!defs.some(d => d.id === id)) {
+        artRoot.remove(e.grp);
+        e.grp.traverse(o => { if (o.geometry) o.geometry.dispose(); });
+        artById.delete(id);
+      }
+    }
+    for (const def of defs) {
+      if (artById.has(def.id)) {
+        const e = artById.get(def.id);
+        if (def.title && e.title !== def.title) {
+          e.title = def.title;
+          artNamePlate(e.plateCanvas, def.title);
+          e.plateTex.needsUpdate = true;
+        }
+        if (def.src && e.srcRef !== def.src) {
+          e.srcRef = def.src;
+          e.imgMat.map = loadArtImage(def);
+          e.imgMat.needsUpdate = true;
+        }
+        continue;
+      }
+      const e = makeArtStand(def);
+      e.imgMat.map = def.season ? artTextureFor(def) : loadArtImage(def);
+      e.srcRef = def.src || '';
+      e.imgMat.needsUpdate = true;
+      artRoot.add(e.grp);
+      artById.set(def.id, e);
+    }
+    artOrder = defs.map(d => d.id);
+    // 복도 전체에 고르게 배치 (포스터 벽과 마주 보게)
+    const n = artOrder.length;
+    const span = Math.min(26, 5.4 * Math.max(0, n - 1));
+    artOrder.forEach((id, i) => {
+      const e = artById.get(id);
+      if (!e) return;
+      const x = n === 1 ? -1.5 : -span / 2 + (span * i) / (n - 1);
+      e.grp.position.set(x, 0, ART_Z);
+      e.x = x;
+    });
+  }
+
+  function pickArt() {
+    raycaster.setFromCamera(ndc, camera);
+    const hits = raycaster.intersectObjects([...artById.values()].map(e => e.hit), false);
+    if (hits.length) return hits[0].object.userData.artId;
+    return null;
+  }
+
+  syncPhotos([]);   // 기본 사계절 갤러리 4점
+
   /* ────────────────────────── 아바타 (4방향 빌보드 캐릭터) ────────────────────────── */
   let avatarRoot = null, avatarParts = null, avatarGender = '';
   let badgeCanvas = null, badgeTex = null;
@@ -857,6 +1109,29 @@ export function createAcademyScene(container, opts = {}) {
         charTextures[g][v] = t;
       }
     }
+  }
+
+  // 걷기 프레임 — 같은 4방향 PNG에서 발을 떼는 자세만 따로 뽑은 _w1 / _w2.
+  // 용량이 커서 화면에 필요한 캐릭터의 것만 게으르게 불러오고, 도착 전에는 차렷 이미지로 대신한다.
+  const charWalkTextures = { boy: {}, girl: {} };
+  function loadWalkFrames(gkey, view) {
+    const slot = charWalkTextures[gkey];
+    if (slot[view]) return slot[view];
+    const loader = new THREE.TextureLoader();
+    slot[view] = [1, 2].map((n) => {
+      const t = loader.load(`./char_${gkey}_${view}_w${n}.png`);
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.anisotropy = aniso;
+      t.minFilter = THREE.LinearMipmapLinearFilter;
+      t.magFilter = THREE.LinearFilter;
+      return t;
+    });
+    return slot[view];
+  }
+  function walkFrameTex(gkey, view, step) {
+    const pair = loadWalkFrames(gkey, view);
+    const t = pair[step - 1];
+    return t && t.image ? t : null;      // 아직 안 왔으면 null → 차렷 이미지 유지
   }
 
   function drawBadge(name, job) {
@@ -919,7 +1194,7 @@ export function createAcademyScene(container, opts = {}) {
     blob.renderOrder = 1;
     root.add(blob);
 
-    return { root, billboard, bob, sway, mesh, mat, badge, gkey, view: 'front' };
+    return { root, billboard, bob, sway, mesh, mat, badge, blob, gkey, view: 'front', step: 0 };
   }
 
   // 카메라가 캐릭터 정면에서 얼마나 돌아가 있는지(rel)에 따라 4방향 텍스처 선택
@@ -938,6 +1213,18 @@ export function createAcademyScene(container, opts = {}) {
     p.view = view;
     p.mat.map = charTextures[p.gkey][view];
     p.mat.needsUpdate = true;
+    p.step = 0;
+  }
+
+  // 0 = 차렷 · 1 = 왼발 들기(_w1) · 2 = 오른발 들기(_w2)
+  function setCharFrame(p, view, step) {
+    setCharView(p, view);
+    const tex = step ? walkFrameTex(p.gkey, view, step) : null;
+    const eff = tex ? step : 0;            // 아직 안 받았으면 차렷 유지 → 나중에 도착하면 그때 전환
+    if (p.step === eff) return;
+    p.step = eff;
+    const next = tex || charTextures[p.gkey][view];
+    if (p.mat.map !== next) { p.mat.map = next; p.mat.needsUpdate = true; }
   }
 
   function disposeAvatar(root) {
@@ -960,6 +1247,7 @@ export function createAcademyScene(container, opts = {}) {
     } else {
       drawBadge(profile.name, profile.job || '행정직');
     }
+    if (avatarParts) for (const v of CHAR_VIEWS) loadWalkFrames(avatarParts.gkey, v);   // 걷기 프레임 미리 받아 두기
     if (avatarRoot) avatarRoot.position.set(state.x, 0, AVATAR_Z);
   }
 
@@ -1028,6 +1316,14 @@ export function createAcademyScene(container, opts = {}) {
     pointer.down = false;
     if (pointer.moved) return;
     setNdc(ev);
+    // 반대편 사진 갤러리 — 클릭하면 그 자리에서 큰 사진 감상
+    const artId = pickArt();
+    if (artId) {
+      state.targetX = null;
+      state.hold = 0;
+      opts.onOpenArt?.(artId);
+      return;
+    }
     const filmId = pickPoster();
     if (filmId) {
       const p = posterById.get(filmId);
@@ -1172,21 +1468,40 @@ export function createAcademyScene(container, opts = {}) {
       // 카메라가 바라보는 상대 각도(rel)로 4방향 텍스처를 고른다.
       const camAngle = Math.atan2(camPos.x - state.x, camPos.z - AVATAR_Z);
       p.billboard.rotation.y = camAngle;
-      setCharView(p, pickCharView(camAngle - state.yaw));
+      const view = pickCharView(camAngle - state.yaw);
+
+      // 걷기 프레임: 상하 바운스와 같은 위상으로
+      //   딛는 순간(phase 0·π) = 차렷, 떼는 순간(±π/2) = _w1 / _w2
+      const spd = Math.abs(state.vx);
+      let step = 0;
+      if (spd > 0.22 && state.walkAmt > 0.25) {
+        const ph = ((state.phase % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+        if (ph >= Math.PI * 0.25 && ph < Math.PI * 0.75) step = 1;
+        else if (ph >= Math.PI * 1.25 && ph < Math.PI * 1.75) step = 2;
+      }
+      setCharFrame(p, view, step);
 
       // 보행: 경쾌한 상하 바운스 + 허리 축 좌우 스웨이 (+ 미세한 호흡)
       const w = state.walkAmt;
       const sinp = Math.sin(state.phase);
-      p.bob.position.y = Math.abs(Math.sin(state.phase)) * 0.062 * w + Math.sin(elapsed * 1.8) * 0.006;
-      p.sway.rotation.z = sinp * 0.045 * w - (state.vx / SPEED) * 0.045;
+      const lift = Math.abs(sinp);
+      p.bob.position.y = lift * 0.055 * w + Math.sin(elapsed * 1.8) * 0.006;
+      p.sway.rotation.z = sinp * 0.042 * w - (state.vx / SPEED) * 0.045;
+      // 바닥 그림자: 발을 딛을 때 퍼지고, 떼는 순간 작아진다
+      if (p.blob) {
+        const pulse = 1 + 0.10 * w * lift;
+        p.blob.scale.set(pulse, 1 + 0.06 * w * lift, 1);
+        p.blob.material.opacity = 1 - 0.22 * w * lift;
+      }
     }
 
     /* 포스터 하이라이트 + 호버 */
     if (pointer.inside && !pointer.down) {
       setNdc({ clientX: pointer.x, clientY: pointer.y });
+      const artHover = pickArt();
       const h = pickPoster();
       state.hoverFilm = opts.isBlocked?.() ? null : h;
-      dom.style.cursor = state.hoverFilm ? 'pointer' : 'default';
+      dom.style.cursor = (state.hoverFilm || (artHover && !opts.isBlocked?.())) ? 'pointer' : 'default';
     } else if (!pointer.inside) {
       state.hoverFilm = null;
     }
@@ -1212,6 +1527,19 @@ export function createAcademyScene(container, opts = {}) {
   const api = {
     isReady: true,
     setProfile,
+    syncPhotos,
+    getArtImage(id) { return artDataUrls.get(id) || ''; },
+    // 테스트·진단용: 화면 좌표(클라이언트 px)에서 무엇이 잡히는지
+    pickAt(x, y) { setNdc({ clientX: x, clientY: y }); return { art: pickArt(), film: pickPoster() }; },
+    getArtScreen(id) {
+      const e = artById.get(id);
+      if (!e) return null;
+      const v = new THREE.Vector3();
+      e.img.getWorldPosition(v);
+      v.project(camera);
+      const r = dom.getBoundingClientRect();
+      return { x: r.left + (v.x * 0.5 + 0.5) * r.width, y: r.top + (-v.y * 0.5 + 0.5) * r.height, visible: v.z < 1 && Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1 };
+    },
     syncPosters,
     setWatched,
     setHold,
@@ -1243,9 +1571,33 @@ export function createAcademyScene(container, opts = {}) {
         drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles,
         webgl: !!renderer.getContext(), gender: avatarGender, contextLostCount,
         yaw: state.yaw, posterLook: state.posterLook, walkAmt: state.walkAmt, view: avatarParts?.view || '',
+        step: avatarParts?.step || 0,
+        art: artOrder.map((id) => ({ id, title: artById.get(id)?.title || '', x: Math.round((artById.get(id)?.x || 0) * 100) / 100 })),
+        frame: (() => { const m = avatarParts?.mat?.map; const s = m && m.image && (m.image.currentSrc || m.image.src); return s ? String(s).split('/').pop() : ''; })(),
+        walkTextures: Object.fromEntries(CHAR_VIEWS.map(v => [v, !!walkFrameTex(avatarGender === '남' ? 'boy' : 'girl', v, 1)])),
       };
     },
     teleport(x) { state.x = clamp(x, X_MIN, X_MAX); state.targetX = null; state.camX = state.x; state.vx = 0; state.suppress.clear(); },
+    // 복도 처음(입구)으로: 위치·카메라·시선·걸음 상태를 초기값으로 되돌린다
+    resetToStart() {
+      state.x = START_X;
+      state.targetX = null;
+      state.camX = START_X;
+      state.vx = 0;
+      state.phase = 0;
+      state.walkAmt = 0;
+      state.hold = 0;
+      state.yaw = IDLE_YAW;
+      state.posterLook = 0;
+      state.nearFilm = null;
+      state.hoverFilm = null;
+      state.dwell = 0;
+      state.dwellFilm = null;
+      state.pendingFilm = null;
+      state.suppress.clear();
+      if (avatarRoot) avatarRoot.position.set(state.x, 0, AVATAR_Z);
+      if (avatarParts) avatarParts.step = -1;   // 다음 프레임에 차렷 자세로 다시 계산
+    },
     dispose() {
       cancelAnimationFrame(raf);
       ro.disconnect();

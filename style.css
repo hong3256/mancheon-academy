@@ -254,6 +254,15 @@ button.danger:hover { background: #fbe4e0; }
   max-height: 94dvh; overflow-y: auto;
 }
 .watch-head { padding-right: 42px; margin-bottom: 10px; }
+
+/* 사진 갤러리 감상 */
+.art-dialog { width: min(94vw, 880px); }
+.art-frame {
+  border-radius: 16px; overflow: hidden; background: #efe9da;
+  box-shadow: inset 0 0 0 1px rgba(120, 95, 60, 0.18);
+  display: flex; align-items: center; justify-content: center;
+}
+.art-frame img { width: 100%; height: auto; max-height: 68dvh; object-fit: contain; display: block; }
 .tag {
   display: inline-block; padding: 3px 10px; border-radius: 999px;
   background: #e5f0e8; color: #26614c; font-size: 11.5px; font-weight: 800; margin-bottom: 6px;
