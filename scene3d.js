@@ -1744,9 +1744,16 @@ export function createAcademyScene(container, opts = {}) {
        θ=π/2 (복도 정면·LED) : 앞 = +X, 오른쪽 = +Z
        θ=π   (사진 벽을 봄)  : 앞 = +Z, 오른쪽 = -X */
   function screenAxes() {
-    const th = state.camOrbit;
-    const fX = Math.sin(th), fZ = -Math.cos(th);   // 화면 안쪽(앞)
-    return { fX, fZ, rX: -fZ, rZ: fX };            // 오른쪽 = 앞을 -90° 돌린 방향
+    const th = state.camOrbitTarget;
+    // 시점이 복도 정면(신조어 LED 방향, θ ≈ π/2 부근)을 보고 있을 때는
+    // 각도가 조금 비스듬해도 대각선으로 꺾이지 않고 복도 중앙(+X)으로 똑바로 직진한다.
+    if (th >= 0.45 && th <= Math.PI - 0.45) {
+      return { fX: 1, fZ: 0, rX: 0, rZ: 1 };
+    }
+    if (th > Math.PI - 0.45) {
+      return { fX: 0, fZ: 1, rX: -1, rZ: 0 };
+    }
+    return { fX: 0, fZ: -1, rX: 1, rZ: 0 };
   }
 
   /* 시점 회전 — 0(영상 벽 쪽) ~ π(반대편 사진 액자 벽 쪽) */
