@@ -56,6 +56,30 @@ const JOB_ACCENT = {
   '기타': '#6b7280',
 };
 
+/* 복도 끝 LED 전광판에 흐를 요즘 신조어 — 기본값.
+   실제 목록은 같은 사이트의 slang.json 에서 읽어 오며(매일 바뀔 수 있음),
+   slang.json 을 불러오지 못했을 때만 이 내장 목록을 씁니다. */
+const SLANG_FALLBACK = {
+  updatedAt: '2026-12-16',
+  items: [
+    { word: '럭키비키', meaning: '무슨 일이든 좋게 생각하는 초긍정 마인드' },
+    { word: '느좋', meaning: '‘느낌 좋다’의 줄임말, 분위기가 좋을 때' },
+    { word: '추구미', meaning: '내가 추구하고 닮고 싶은 이미지·스타일' },
+    { word: '캘박', meaning: '잊지 않게 캘린더에 일정을 바로 저장' },
+    { word: '분좋카', meaning: '분위기 좋은 카페' },
+    { word: '점메추', meaning: '점심 메뉴 추천' },
+    { word: '도파밍', meaning: '재미와 자극을 찾아 콘텐츠를 계속 소비' },
+    { word: '갓생', meaning: '부지런하고 계획적으로 사는 모범적인 삶' },
+    { word: '월루', meaning: '월급 루팡, 일 없이 월급 받는 상태' },
+    { word: '넵무새', meaning: '무슨 말이든 ‘넵’으로만 답하는 직장인' },
+    { word: '오운완', meaning: '오늘 운동 완료!' },
+    { word: '꾸안꾸', meaning: '꾸민 듯 안 꾸민 듯한 자연스러운 스타일' },
+    { word: '영크크', meaning: '젊고 트렌디한 느낌 (반대말은 늙크크)' },
+    { word: '짬바', meaning: '연차에서 나오는 여유와 노련미' },
+    { word: '중꺾마', meaning: '중요한 건 꺾이지 않는 마음' },
+  ],
+};
+
 const AVATAR_Z = 0.18;
 const IDLE_YAW = Math.PI / 2; // 복도 안쪽(+X)을 바라보고 서 있는 뒷모습
 const NEAR_DIST = 1.3;
@@ -443,6 +467,198 @@ export function createAcademyScene(container, opts = {}) {
     const cab = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.72, 2.6), new THREE.MeshStandardMaterial({ color: 0xe9dfc9, roughness: 0.7 }));
     cab.position.set(HALF - 1.2, 0.36, 0); cab.castShadow = true; cab.receiveShadow = true; scene.add(cab);
   }
+
+  /* ────────────────────────── 복도 끝 LED 전광판 (요즘 신조어 마퀴) ──────────────────────────
+     복도 끝(+X) 창문 바로 위에 검은 알루미늄 베젤의 LED 전광판을 달고,
+     요즘 신조어와 뜻을 오른쪽 → 왼쪽으로 연속으로 흘려보냅니다.
+     목록은 slang.json 에서 읽어 오며(매일 갱신 가능), 실패 시에만 SLANG_FALLBACK 사용. */
+  const LED_W = 3.52, LED_H = 0.528;               // 화면 크기(m) — 캔버스 1280×192와 같은 6.67:1 비율
+  const LED_CW = 1280, LED_CH = 192;
+  const LED_CELL = 4;                              // LED 도트 하나 = 4×4 px
+  const LED_COLS = LED_CW / LED_CELL, LED_ROWS = LED_CH / LED_CELL;
+  const LED_SPEED = 92;                            // 논리 도트 픽셀/초 (≈ 초당 3~4글자)
+  const LED_GAP = 46;                              // 항목 사이 간격(구분 ◆ 포함)
+  const LED_THEMES = [
+    { word: '#ff9a3c', meaning: '#ffd18a' },       // 주황
+    { word: '#b6ff4d', meaning: '#dcffa8' },       // 연두
+    { word: '#ffe14d', meaning: '#fff1a6' },       // 노랑
+  ];
+  const LED_FONT_WORD = '800 32px "Pretendard","Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo",sans-serif';
+  const LED_FONT_MEAN = '700 24px "Pretendard","Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo",sans-serif';
+
+  const ledCanvas = makeCanvas(LED_CW, LED_CH);
+  const ledCtx = ledCanvas.getContext('2d');
+  const ledSmall = makeCanvas(LED_COLS, LED_ROWS);   // 도트 해상도(320×48)에 글자를 그린 뒤 4배 확대
+  const ledSmallCtx = ledSmall.getContext('2d');
+  const ledMask = makeCanvas(LED_CW, LED_CH);        // 도트 사이 검은 간격 마스크
+  {
+    const g = ledMask.getContext('2d');
+    g.clearRect(0, 0, LED_CW, LED_CH);
+    g.fillStyle = 'rgba(0,0,0,0.86)';
+    for (let x = LED_CELL - 1; x < LED_CW; x += LED_CELL) g.fillRect(x, 0, 1, LED_CH);
+    for (let y = LED_CELL - 1; y < LED_CH; y += LED_CELL) g.fillRect(0, y, LED_CW, 1);
+    // 도트 모서리를 살짝 깎아 동그란 LED 알갱이처럼 보이게
+    g.fillStyle = 'rgba(0,0,0,0.6)';
+    for (let cy = 0; cy < LED_ROWS; cy++) {
+      for (let cx = 0; cx < LED_COLS; cx++) {
+        const px = cx * LED_CELL, py = cy * LED_CELL;
+        g.fillRect(px, py, 1, 1); g.fillRect(px + LED_CELL - 1, py, 1, 1);
+        g.fillRect(px, py + LED_CELL - 1, 1, 1); g.fillRect(px + LED_CELL - 1, py + LED_CELL - 1, 1, 1);
+      }
+    }
+  }
+
+  const ledTex = new THREE.CanvasTexture(ledCanvas);
+  ledTex.colorSpace = THREE.SRGBColorSpace;
+  ledTex.anisotropy = aniso;
+  ledTex.generateMipmaps = false;
+  ledTex.minFilter = THREE.LinearFilter;
+  ledTex.magFilter = THREE.LinearFilter;
+
+  const matLedBezel = new THREE.MeshStandardMaterial({ color: 0x0f1216, roughness: 0.34, metalness: 0.72, envMapIntensity: 0.6 });
+  const matLedScreen = new THREE.MeshBasicMaterial({ map: ledTex, toneMapped: false });
+  const matLedRim = new THREE.MeshStandardMaterial({ color: 0x3d434c, roughness: 0.3, metalness: 0.85 });
+  const ledGroup = new THREE.Group();
+  ledGroup.position.set(HALF - 0.78, 3.12, 0);       // 창문 상단 바로 위, 벽면 앞
+  const ledBezel = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.64, 3.72), matLedBezel);
+  ledBezel.castShadow = false;
+  ledGroup.add(ledBezel);
+  // 화면 둘레의 얇은 메탈 리프레임
+  for (const sy of [-1, 1]) {
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.03, 3.58), matLedRim);
+    bar.position.set(-0.072, sy * (LED_H / 2 + 0.015), 0);
+    ledGroup.add(bar);
+  }
+  for (const sz of [-1, 1]) {
+    const bar = new THREE.Mesh(new THREE.BoxGeometry(0.012, LED_H + 0.06, 0.03), matLedRim);
+    bar.position.set(-0.072, 0, sz * (LED_W / 2 + 0.015));
+    ledGroup.add(bar);
+  }
+  const ledScreen = new THREE.Mesh(new THREE.PlaneGeometry(LED_W, LED_H), matLedScreen);
+  ledScreen.rotation.y = -Math.PI / 2;               // 복도(-X) 쪽을 바라보게
+  ledScreen.position.x = -0.076;
+  ledGroup.add(ledScreen);
+  scene.add(ledGroup);
+
+  const ledState = {
+    updatedAt: SLANG_FALLBACK.updatedAt,
+    items: SLANG_FALLBACK.items.slice(),
+    source: 'fallback',
+    layout: [], totalW: 1, offset: 0, acc: 0, dirty: true,
+    hover: false,
+  };
+
+  function buildLedLayout() {
+    const g = ledSmallCtx;
+    const items = [];
+    let x = 0;
+    ledState.items.forEach((it, i) => {
+      const word = String(it.word || '').trim();
+      const meaning = String(it.meaning || '').trim();
+      if (!word) return;
+      const theme = LED_THEMES[i % LED_THEMES.length];
+      g.font = LED_FONT_WORD;
+      const wWord = Math.ceil(g.measureText(word).width);
+      g.font = LED_FONT_MEAN;
+      const wMean = meaning ? Math.ceil(g.measureText(meaning).width) : 0;
+      items.push({ word, meaning, theme, x, wWord, wMean, wTotal: wWord + wMean });
+      x += wWord + wMean + LED_GAP;
+    });
+    ledState.layout = items;
+    ledState.totalW = Math.max(1, x);
+    if (ledState.offset >= ledState.totalW) ledState.offset = 0;
+  }
+
+  function drawLedFrame() {
+    const W = LED_COLS, H = LED_ROWS;
+    const g = ledSmallCtx;
+    g.fillStyle = '#04070b';
+    g.fillRect(0, 0, W, H);
+    g.textBaseline = 'middle';
+    const items = ledState.layout;
+    const L = ledState.totalW;
+    const off = ((ledState.offset % L) + L) % L;
+    for (const it of items) {
+      let sx = ((it.x - off) % L + L) % L;
+      for (const xx of [sx, sx - L]) {
+        if (xx > W + 4 || xx + it.wTotal + LED_GAP < -4) continue;
+        g.textAlign = 'left';
+        g.font = LED_FONT_WORD;
+        g.fillStyle = it.theme.word;
+        g.fillText(it.word, xx, 25);
+        if (it.meaning) {
+          g.font = LED_FONT_MEAN;
+          g.fillStyle = it.theme.meaning;
+          g.fillText(it.meaning, xx + it.wWord + 8, 26);
+        }
+        g.textAlign = 'center';
+        g.font = '700 16px "Noto Sans KR","Malgun Gothic",sans-serif';
+        g.fillStyle = '#ffb347';
+        g.fillText('◆', xx + it.wTotal + LED_GAP / 2, 25);
+      }
+    }
+    // 논리 해상도 → 1280×192로 4배 확대(도트 느낌 유지 위해 보간 끔) + 도트 간격 마스크
+    ledCtx.imageSmoothingEnabled = false;
+    ledCtx.globalCompositeOperation = 'source-over';
+    ledCtx.clearRect(0, 0, LED_CW, LED_CH);
+    ledCtx.drawImage(ledSmall, 0, 0, LED_COLS, LED_ROWS, 0, 0, LED_CW, LED_CH);
+    ledCtx.drawImage(ledMask, 0, 0);
+    ledTex.needsUpdate = true;
+  }
+
+  function normalizeSlang(data) {
+    const raw = data && Array.isArray(data.items) ? data.items : null;
+    if (!raw) return null;
+    const items = raw
+      .map((it) => ({ word: String((it && it.word) || '').trim(), meaning: String((it && it.meaning) || '').trim() }))
+      .filter((it) => it.word && it.meaning)
+      .slice(0, 60);
+    if (!items.length) return null;
+    return { updatedAt: String(data.updatedAt || '').trim() || SLANG_FALLBACK.updatedAt, items };
+  }
+
+  function applySlang(data, source) {
+    const next = normalizeSlang(data);
+    if (!next) return false;
+    ledState.items = next.items;
+    ledState.updatedAt = next.updatedAt;
+    ledState.source = source;
+    ledState.offset = 0;
+    ledState.dirty = true;
+    buildLedLayout();
+    drawLedFrame();
+    return true;
+  }
+
+  async function fetchSlang() {
+    try {
+      const res = await fetch('./slang.json?t=' + Date.now(), { cache: 'no-store' });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const data = await res.json();
+      if (!applySlang(data, 'slang.json')) throw new Error('empty slang.json');
+    } catch (e) {
+      // slang.json 을 못 불러왔을 때만 내장 기본 목록으로 동작(이미 받아 둔 목록이 있으면 유지)
+      if (ledState.source !== 'slang.json') applySlang(SLANG_FALLBACK, 'fallback');
+    }
+  }
+
+  function updateLed(dt) {
+    if (!ledState.layout.length) buildLedLayout();
+    ledState.offset += LED_SPEED * dt;
+    if (ledState.offset >= ledState.totalW) ledState.offset %= ledState.totalW;
+    ledState.acc += dt;
+    if (ledState.acc >= 1 / 30 || ledState.dirty) {   // 캔버스는 초당 30장 정도로만 다시 그림
+      ledState.acc = 0; ledState.dirty = false;
+      drawLedFrame();
+    }
+  }
+
+  buildLedLayout();
+  drawLedFrame();
+  fetchSlang();
+  // 앱을 오래 켜 둔 경우에도 날이 바뀌면 새 slang.json 목록을 받아옵니다.
+  const slangTimer = setInterval(fetchSlang, 30 * 60 * 1000);
+  try { document.fonts?.ready?.then(() => { buildLedLayout(); ledState.dirty = true; }); } catch (e) { /* ignore */ }
 
   /* ────────────────────────── 소품 ────────────────────────── */
   const matPot = new THREE.MeshStandardMaterial({ color: 0xe7ddcc, roughness: 0.55, envMapIntensity: 0.4 });
@@ -1280,6 +1496,12 @@ export function createAcademyScene(container, opts = {}) {
     return null;
   }
 
+  // 복도 끝 LED 전광판을 눌렀는지
+  function pickLed() {
+    raycaster.setFromCamera(ndc, camera);
+    return raycaster.intersectObjects([ledBezel, ledScreen], false).length > 0;
+  }
+
   syncPhotos([]);   // 기본 사계절 갤러리 4점
 
   /* ────────────────────────── 아바타 (4방향 빌보드 캐릭터) ────────────────────────── */
@@ -1452,6 +1674,7 @@ export function createAcademyScene(container, opts = {}) {
   const state = {
     x: START_X, targetX: null, pendingFilm: null, vx: 0, hold: 0,
     phase: 0, walkAmt: 0, camX: START_X, nearFilm: null, hoverFilm: null, hoverArt: null,
+    hoverLed: false,
     suppress: new Set(), dwell: 0, dwellFilm: null, yaw: IDLE_YAW, posterLook: 0,
     camOrbit: 0, camOrbitTarget: 0, camFocus: START_X, portrait: false,
   };
@@ -1548,6 +1771,13 @@ export function createAcademyScene(container, opts = {}) {
     pointer.down = false;
     if (pointer.moved) return;
     setNdc(ev);
+    // 복도 끝 LED 전광판 — 클릭하면 요즘 신조어 목록 창을 연다
+    if (pickLed()) {
+      state.targetX = null;
+      state.hold = 0;
+      opts.onOpenLed?.();
+      return;
+    }
     // 반대편 사진 갤러리 — 클릭하면 그 자리에서 큰 사진 감상
     const artId = pickArt();
     if (artId) {
@@ -1610,6 +1840,7 @@ export function createAcademyScene(container, opts = {}) {
     raf = requestAnimationFrame(frame);
     const dt = Math.min(0.12, clock.getDelta());
     elapsed += dt;
+    updateLed(dt);
 
     /* 이동 (반대편 사진 벽을 볼 때는 화면 좌우 방향에 맞춰 이동 부호 반전) */
     let dir = 0;
@@ -1758,11 +1989,15 @@ export function createAcademyScene(container, opts = {}) {
       const h = pickPoster();
       state.hoverFilm = opts.isBlocked?.() ? null : h;
       state.hoverArt = opts.isBlocked?.() ? null : artHover;
-      dom.style.cursor = (state.hoverFilm || state.hoverArt) ? 'pointer' : 'default';
+      state.hoverLed = opts.isBlocked?.() ? false : pickLed();
+      dom.style.cursor = (state.hoverFilm || state.hoverArt || state.hoverLed) ? 'pointer' : 'default';
     } else if (!pointer.inside) {
       state.hoverFilm = null;
       state.hoverArt = null;
+      state.hoverLed = false;
     }
+    // LED 전광판 — 마우스를 자리에 올리면 살짝 밝아진다
+    matLedScreen.color.setScalar(damp(matLedScreen.color.r, state.hoverLed ? 1.12 : 1, 10, dt));
     // 반대편 벽 사진 액자 — 마우스를 올리면 은은하게 밝아진다
     for (const id of artOrder) {
       const e = artById.get(id);
@@ -1812,7 +2047,7 @@ export function createAcademyScene(container, opts = {}) {
     syncPhotos,
     getArtImage(id) { return artDataUrls.get(id) || ''; },
     // 테스트·진단용: 화면 좌표(클라이언트 px)에서 무엇이 잡히는지
-    pickAt(x, y) { setNdc({ clientX: x, clientY: y }); return { art: pickArt(), film: pickPoster() }; },
+    pickAt(x, y) { setNdc({ clientX: x, clientY: y }); return { art: pickArt(), film: pickPoster(), led: pickLed() }; },
     getArtScreen(id) {
       const e = artById.get(id);
       if (!e) return null;
@@ -1827,6 +2062,25 @@ export function createAcademyScene(container, opts = {}) {
     setHold,
     suppressNear,
     walkToX,
+    /* 복도 끝 LED 전광판 (slang.json 연동) */
+    refreshSlang: fetchSlang,
+    getSlang() {
+      return {
+        updatedAt: ledState.updatedAt,
+        source: ledState.source,
+        items: ledState.items.map((it) => ({ word: it.word, meaning: it.meaning })),
+        offset: Math.round(ledState.offset * 10) / 10,
+        totalW: ledState.totalW,
+      };
+    },
+    getLedScreen() {
+      const v = new THREE.Vector3(ledGroup.position.x - 0.076, ledGroup.position.y, 0).project(camera);
+      const r = dom.getBoundingClientRect();
+      const x = Math.round(r.left + (v.x * 0.5 + 0.5) * r.width);
+      const y = Math.round(r.top + (-v.y * 0.5 + 0.5) * r.height);
+      return { x, y, visible: v.z < 1 && Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1, ndcX: Math.round(v.x * 1000) / 1000, ndcY: Math.round(v.y * 1000) / 1000 };
+    },
+    getLedTexture() { return ledCanvas.toDataURL('image/png'); },
     /* 시점(카메라 궤도) 제어 — 0 = 영상 벽 쪽, π = 반대편 사진 액자 벽 쪽 */
     nudgeOrbit,
     toggleGallery,
@@ -1863,7 +2117,9 @@ export function createAcademyScene(container, opts = {}) {
       return {
         x: state.x, vx: state.vx, camX: state.camX, nearFilm: state.nearFilm,
         camOrbit: Math.round(state.camOrbit * 1000) / 1000, camOrbitTarget: Math.round(state.camOrbitTarget * 1000) / 1000,
-        hoverArt: state.hoverArt,
+        hoverArt: state.hoverArt, hoverLed: state.hoverLed,
+        led: { source: ledState.source, updatedAt: ledState.updatedAt, count: ledState.items.length,
+          offset: Math.round(ledState.offset * 10) / 10, totalW: ledState.totalW },
         camPos: { x: Math.round(camPos.x * 100) / 100, y: Math.round(camPos.y * 100) / 100, z: Math.round(camPos.z * 100) / 100 },
         posters: posterOrder.map(id => ({ id, x: posterById.get(id)?.x, stationX: posterById.get(id)?.stationX, texLoaded: posterById.get(id)?.texLoaded })),
         drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles,
@@ -1907,6 +2163,7 @@ export function createAcademyScene(container, opts = {}) {
     },
     dispose() {
       cancelAnimationFrame(raf);
+      clearInterval(slangTimer);
       ro.disconnect();
       renderer.dispose();
       if (renderer.domElement.parentNode) renderer.domElement.parentNode.removeChild(renderer.domElement);

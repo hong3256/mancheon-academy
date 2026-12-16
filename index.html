@@ -6,7 +6,7 @@
 <title>만천초 교육시청 & 갤러리</title>
 <meta name="description" content="만천초 교육시청 & 갤러리 — 3D 가상 복도를 걸으며 교육영상을 시청하고 반대편 사진 갤러리도 감상할 수 있는 공간">
 <link rel="icon" href="./logo.png">
-<link rel="stylesheet" href="./style.css">
+<link rel="stylesheet" href="./style.css?v=20261216i">
 <script type="importmap">
 {
   "imports": {
@@ -132,6 +132,20 @@
   </div>
 </dialog>
 
+<!-- 요즘 신조어 LED 전광판 (복도 끝) -->
+<dialog id="slangView" class="watch-dialog slang-dialog" aria-labelledby="slangTitle">
+  <div class="watch-card">
+    <button class="close-btn" data-close="slangView" type="button" aria-label="닫기">✕</button>
+    <div class="watch-head">
+      <span class="tag">📟 요즘 신조어 LED</span>
+      <h2 id="slangTitle">복도 끝 전광판 — 요즘 신조어</h2>
+      <p id="slangMeta" class="watch-meta"></p>
+    </div>
+    <ul id="slangList" class="slang-list"></ul>
+    <p class="muted small">복도 끝 창문 위 전광판을 누르면 언제든 다시 볼 수 있어요. 목록은 매일 아침 새로 바뀝니다.</p>
+  </div>
+</dialog>
+
 <!-- 영상 시청 -->
 <dialog id="watch" class="watch-dialog" aria-labelledby="filmTitle">
   <div class="watch-card" id="watchCard">
@@ -236,6 +250,6 @@
 </dialog>
 
 <noscript><div class="noscript">JavaScript를 켜야 3D 영상 교육원을 이용할 수 있습니다.</div></noscript>
-<script type="module" src="./app.js?v=20261216h"></script>
+<script type="module" src="./app.js?v=20261216i"></script>
 </body>
 </html>

@@ -1,5 +1,5 @@
 /* 만천초 교육시청 & 갤러리 — UI · 영상 시청 · 관리자 · Drive 연동 */
-import { createAcademyScene } from './scene3d.js?v=20261216h';
+import { createAcademyScene } from './scene3d.js?v=20261216i';
 
 const $ = (id) => document.getElementById(id);
 
@@ -527,7 +527,7 @@ const MOVE_KEYS = {
   ArrowLeft: -1, ArrowDown: -1, a: -1, A: -1, s: -1, S: -1,
 };
 function inputBlocked(e) {
-  if (!entered || entryOpen || watchDialog.open || adminDialog.open || artDialog.open) return true;
+  if (!entered || entryOpen || watchDialog.open || adminDialog.open || artDialog.open || slangDialog.open) return true;
   const t = e && e.target;
   if (t && ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName)) return true;
   return false;
@@ -600,6 +600,7 @@ async function bootScene() {
     scene = createAcademyScene($('scene'), {
       onOpenFilm: (id) => openFilm(id),
       onOpenArt: (id) => openArt(id),
+      onOpenLed: () => openSlang(),
       onNearPoster: (id) => { nearFilm = id; updateNearHint(); },
       onWalkToFilm: () => { if (nearFilm) { nearFilm = null; updateNearHint(); } },
       onViewChange: (isGallery) => updateCamUI(isGallery),
@@ -745,6 +746,34 @@ const ART_BUILTIN = [];
 let photos = [];
 const artDialog = $('artView');
 const artImg = $('artImg');
+const slangDialog = $('slangView');
+
+/* 복도 끝 LED 전광판 — 지금 흐르는 신조어 목록과 뜻을 한눈에 */
+function openSlang() {
+  const info = scene && scene.getSlang ? scene.getSlang() : null;
+  const list = $('slangList');
+  if (!list) return;
+  list.replaceChildren();
+  const items = (info && info.items) || [];
+  for (const it of items) {
+    const li = document.createElement('li');
+    const b = document.createElement('b');
+    b.textContent = it.word;
+    const sp = document.createElement('span');
+    sp.textContent = it.meaning;
+    li.append(b, sp);
+    list.append(li);
+  }
+  const meta = $('slangMeta');
+  if (meta) {
+    const parts = [];
+    if (info && info.updatedAt) parts.push(info.updatedAt + ' 기준');
+    parts.push(items.length + '개');
+    if (info && info.source === 'fallback') parts.push('기본 목록');
+    meta.textContent = parts.join(' · ');
+  }
+  if (!slangDialog.open) slangDialog.showModal();
+}
 
 function photoSrc(p) {
   if (!p) return '';
