@@ -73,6 +73,33 @@ Three.js(`three@0.160.0`) 기반 **진짜 3D(WebGL) 가상 교육원 복도**를
 
 > 참고: 사용자가 채팅으로 말한 `macheonedu` 는 오타이고 실제 폴더 이름은 `mancheonedu` 입니다. 코드는 두 이름 모두 대비합니다.
 
+## 🎵 주크박스 (Google Drive `hongpage_music` 12곡)
+
+- 입구 쪽 갤러리 벽(`-Z`, x ≈ -14.55, z ≈ -2.74) 빈 자리에 **클래식 아치형 3D 주크박스**를 세웠습니다. 우드 바디 · 네온 아치 테두리(핑크/골드) · 스피커 그릴 · 유리창 안 레코드판/톤암/떠다니는 음표 · 하단 명판 `🎵 JUKEBOX`.
+- **3D 주크박스를 클릭(터치)** 하거나 상단 HUD의 **`🎵 주크박스` 칩**(재생 중에는 곡 제목과 이퀄라이저로 표시)을 누르면 주크박스 모달이 열립니다.
+- 모달: 12곡 트랙 목록, 재생/일시정지, 이전곡/다음곡, 셔플, 연속 재생(기본 켜짐), 볼륨 조절, 진행 막대(클릭 이동). 재생 상태·볼륨·셔플·연속 재생은 `localStorage`(`mancheon-academy-jukebox-v1`)에 기억됩니다. 모달을 닫아도 음악은 계속 재생되며, **교육영상 모달이 열리면 주크박스 음악은 자동으로 일시정지**됩니다(소리 겹침 방지).
+- 음악이 재생 중이면 3D 주크박스의 네온 아치가 리듬처럼 반짝이고 레코드판이 돌며 음표가 떠오릅니다. **야간 스포트라이트 모드(`💡 조명 끄기`)** 에서는 주크박스 전용 불빛·네온 번짐이 더 도드라집니다.
+- 재생 경로: 구글 드라이브 내려받기 주소는 다른 사이트(GitHub Pages)의 `<audio>`에서 브라우저가 막기 때문에(`cross-origin-resource-policy: same-site`), hongpage 서버(`Code.gs`)의 `action=media` JSONP 중계로 `hongpage_music` 폴더의 3MB 이하 MP3를 base64로 받아 blob URL로 재생합니다. 최근 4곡은 메모리에 캐시하고, 연속 재생이 켜져 있으면 다음 곡을 미리 받아 둡니다.
+
+### 수록곡 (hongpage_music 폴더, Google Drive 파일 ID)
+
+| # | 곡 | 길이 | Drive 파일 ID |
+| --- | --- | --- | --- |
+| 01 | Jingle Bell Rock — aespa | 2:11 | `1YJ740A8l_XiKzD5rtw6NQtxwj4YFKWYV` |
+| 02 | All I Want for Christmas Is You — Mariah Carey | 4:02 | `1B5b0Bzn7b-R_4IgdMVcKCKk7W9a35AMv` |
+| 03 | 연수합창 | 1:33 | `15WpuN3Q9ZHELd85yOTAsKrwFQCnF2IOn` |
+| 04 | 너에게 못했던 내 마지막 말은 — 다비치 | 4:28 | `1VPv73Z6wlYFKqChVaiEAbeTJKAV_hJo_` |
+| 05 | 081 | 4:06 | `1nzlgPurs40wkcM2YanS4xTDCVBYssQSW` |
+| 06 | 057 | 4:25 | `1W45bLR4HnU83GnN4svSmkbLvWFm0nl0p` |
+| 07 | 064 | 4:17 | `1ju_fiqzbQZ1-Tans15dSfme_5o5O-rim` |
+| 08 | 075 | 3:58 | `13LDxmWwgzuNAUzL0WQVGEJNp0ETc25GU` |
+| 09 | 079 | 3:37 | `19hUC7WsMCx8EY_KVp-YvbxurhaVPZZDJ` |
+| 10 | 123 | 3:00 | `1jHqQDPMqjy5lIBZjLvAkOXk91OtbV5z7` |
+| 11 | 456 | 3:00 | `13FaXtoktQijtO91xJAK5Xb1R5oNcSssl` |
+| 12 | 시든 꽃에 물을 주듯 — HYNN | 3:19 | `1yFTH42HWcX0nf0rFsDfHfxI9dVqYOwVy` |
+
+> 폴더에 있는 12개 파일을 그대로 수록했습니다. 10번(`123`)과 11번(`456`)은 같은 파일의 중복 업로드입니다.
+
 ## 로컬 실행
 
 ```bash
@@ -81,8 +108,8 @@ python3 -m http.server 8000 --bind 127.0.0.1   # 이 폴더에서 실행 후 htt
 
 ## 파일 구성
 
-- `index.html` · `style.css` · `app.js` — UI, 영상 시청/진행률, 관리자, Drive 연동
-- `scene3d.js` — Three.js 3D 복도(원목 마루·LED 매입등·스포트라이트·웨인스코팅·창문·화분·벤치·러너)와 3D 아바타, 복도 끝 대형 신조어 LED 전광판
+- `index.html` · `style.css` · `app.js` — UI, 영상 시청/진행률, 관리자, Drive 연동, 🎵 주크박스 모달·재생
+- `scene3d.js` — Three.js 3D 복도(원목 마루·LED 매입등·스포트라이트·웨인스코팅·창문·화분·벤치·러너)·3D 아바타·입구 유리문·복도 끝 대형 신조어 LED 전광판·입구 쪽 아치형 주크박스
 - `slang.json` — LED 전광판에 흐르는 요즘 신조어 목록(매일 갱신 가능)
 - `winter.*` `committee.*` `budget.*` `logo.png` — 교육영상 3편과 포스터 썸네일·로고 (`winter.jpg`·`committee.jpg` 는 영상에서 뽑은 1280×720 고해상 포스터)
 - `char_boy_front/back/left/right.png` · `char_girl_front/back/left/right.png` — 3D 아바타용 4방향 캐릭터(흰 배경 제거·512×1260 투명 PNG)

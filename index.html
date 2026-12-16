@@ -6,7 +6,7 @@
 <title>만천초 교육시청 & 갤러리</title>
 <meta name="description" content="만천초 교육시청 & 갤러리 — 3D 가상 복도를 걸으며 교육영상을 시청하고 반대편 사진 갤러리도 감상할 수 있는 공간">
 <link rel="icon" href="./logo.png">
-<link rel="stylesheet" href="./style.css?v=20261216o">
+<link rel="stylesheet" href="./style.css?v=20261216u">
 <script type="importmap">
 {
   "imports": {
@@ -47,6 +47,10 @@
     <div class="hud">
       <span id="badge" class="pill pill-dark">3편 중 0편 시청</span>
       <span class="pill pill-glass desktop-only">교육동 1층 · 영상 갤러리</span>
+      <button type="button" id="jukeboxChip" class="pill jukebox-chip" aria-label="주크박스 열기" title="3D 복도 입구의 주크박스를 눌러도 열려요">
+        <span class="jb-eq" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span id="jukeboxChipText">🎵 주크박스</span>
+      </button>
     </div>
 
     <p class="hint pill pill-glass" id="hint">
@@ -144,6 +148,39 @@
     </div>
     <ul id="slangList" class="slang-list"></ul>
     <p class="muted small">복도 끝 창문 위 전광판을 누르면 언제든 다시 볼 수 있어요. 목록은 매일 아침 새로 바뀝니다.</p>
+  </div>
+</dialog>
+
+<!-- 🎵 복도 주크박스 (Google Drive hongpage_music 12곡) -->
+<dialog id="jukeboxView" class="watch-dialog jukebox-dialog" aria-labelledby="jukeboxTitle">
+  <div class="watch-card jukebox-card">
+    <button class="close-btn" data-close="jukeboxView" type="button" aria-label="닫기">✕</button>
+    <div class="watch-head">
+      <span class="tag">🎵 주크박스</span>
+      <h2 id="jukeboxTitle">복도 주크박스</h2>
+      <p id="jukeboxMeta" class="watch-meta">Google Drive hongpage_music · 12곡 · 창을 닫아도 음악은 계속 재생돼요</p>
+    </div>
+    <div class="jb-now">
+      <div class="jb-disc" id="jbDisc" aria-hidden="true"><span>♪</span></div>
+      <div class="jb-now-text">
+        <span class="jb-now-label">NOW PLAYING</span>
+        <strong id="jbNowTitle">곡을 선택해 주세요</strong>
+        <span id="jbNowArtist" class="jb-now-artist"></span>
+        <div class="jb-progress" id="jbProgress" role="slider" aria-label="재생 위치" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0"><div id="jbProgressFill"></div></div>
+        <div class="jb-times"><span id="jbCur">0:00</span><span id="jbDur">0:00</span></div>
+      </div>
+    </div>
+    <div class="jb-controls" role="group" aria-label="주크박스 조작">
+      <button type="button" id="jbPrev" class="jb-ctrl" aria-label="이전 곡" title="이전 곡">⏮</button>
+      <button type="button" id="jbPlay" class="jb-ctrl jb-play" aria-label="재생" title="재생 / 일시정지">▶</button>
+      <button type="button" id="jbNext" class="jb-ctrl" aria-label="다음 곡" title="다음 곡">⏭</button>
+      <button type="button" id="jbShuffle" class="jb-ctrl jb-tog" aria-pressed="false" title="셔플 — 무작위 순서로 재생">🔀 셔플</button>
+      <button type="button" id="jbLoop" class="jb-ctrl jb-tog" aria-pressed="true" title="연속 재생 — 곡이 끝나면 다음 곡으로">🔁 연속 재생</button>
+      <label class="jb-vol" title="볼륨"><span aria-hidden="true">🔊</span><input id="jbVolume" type="range" min="0" max="100" step="1" value="60" aria-label="볼륨"></label>
+    </div>
+    <p id="jbStatus" class="jb-status" role="status">곡을 누르면 바로 재생돼요. Google Drive 음악은 처음 불러올 때 몇 초 걸려요.</p>
+    <ol id="jbList" class="jb-list"></ol>
+    <audio id="jukeboxAudio" preload="none"></audio>
   </div>
 </dialog>
 
@@ -251,6 +288,6 @@
 </dialog>
 
 <noscript><div class="noscript">JavaScript를 켜야 3D 영상 교육원을 이용할 수 있습니다.</div></noscript>
-<script type="module" src="./app.js?v=20261216t"></script>
+<script type="module" src="./app.js?v=20261216u"></script>
 </body>
 </html>

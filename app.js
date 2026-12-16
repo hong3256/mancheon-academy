@@ -1,5 +1,5 @@
 /* 만천초 교육시청 & 갤러리 — UI · 영상 시청 · 관리자 · Drive 연동 */
-import { createAcademyScene } from './scene3d.js?v=20261216t';
+import { createAcademyScene } from './scene3d.js?v=20261216u';
 
 const $ = (id) => document.getElementById(id);
 
@@ -255,7 +255,7 @@ function updateSignShortcut() {
   $('signShortcut').href = SIGN_BASE + (q.length ? '?' + q.join('&') : '');
 }
 function updateNearHint() {
-  if (!nearFilm || !entered || watchDialog.open || adminDialog.open || entryOpen) { nearTip.hidden = true; return; }
+  if (!nearFilm || !entered || watchDialog.open || adminDialog.open || entryOpen || jukeboxDialog.open) { nearTip.hidden = true; return; }
   const f = videos.get(nearFilm);
   if (!f) { nearTip.hidden = true; return; }
   nearTip.hidden = false;
@@ -439,6 +439,8 @@ function openFilm(id) {
   lastOpenedFilm = id;
   nearFilm = nearFilm === id ? id : nearFilm;
   if (scene) { scene.setHold(0); scene.lookCorridor(); }
+  // 교육영상 모달이 열리면 주크박스 음악은 자동으로 일시정지 (소리 겹침 방지)
+  jukeboxPauseForVideo();
   clearTimeout(redirectTimer); redirectTimer = null;
   coverage = new Set(); coverageStart = null; prevTime = 0; prevWall = 0;
   embedMode = false;
@@ -541,7 +543,7 @@ function applyMoveKeys() {
   if (scene) scene.setHold2D(x, z);
 }
 function inputBlocked(e) {
-  if (!entered || entryOpen || watchDialog.open || adminDialog.open || artDialog.open || slangDialog.open) return true;
+  if (!entered || entryOpen || watchDialog.open || adminDialog.open || artDialog.open || slangDialog.open || jukeboxDialog.open) return true;
   const t = e && e.target;
   if (t && ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName)) return true;
   return false;
@@ -620,6 +622,345 @@ $('lightBtn').addEventListener('click', () => {
   updateLightUI();
 });
 
+/* ───────────── 🎵 주크박스 (Google Drive hongpage_music 폴더 12곡) ─────────────
+   구글 드라이브의 내려받기 주소(drive.google.com/uc?…)는 다른 사이트(GitHub Pages)에서
+   <audio>로 열면 브라우저가 막아요(교차 사이트 403 / cross-origin-resource-policy).
+   그래서 hongpage 서버의 action=media(JSONP · hongpage_music 폴더 3MB 이하 파일)로
+   받아 blob URL로 바꿔 재생합니다. */
+const HONG_MUSIC_SERVER = 'https://script.google.com/macros/s/AKfycbzT2ywkMiLZaqLKAdwdxCRtNNSGDEXXZUeq-hUBs_6Uq5zRl8w4BKosIhvEFTIAGqSO/exec';
+const JUKEBOX_KEY = 'mancheon-academy-jukebox-v1';
+const JUKEBOX_TRACKS = [
+  { id: '1YJ740A8l_XiKzD5rtw6NQtxwj4YFKWYV', title: 'Jingle Bell Rock', artist: 'aespa', dur: 131 },
+  { id: '1B5b0Bzn7b-R_4IgdMVcKCKk7W9a35AMv', title: 'All I Want for Christmas Is You', artist: 'Mariah Carey', dur: 242 },
+  { id: '15WpuN3Q9ZHELd85yOTAsKrwFQCnF2IOn', title: '연수합창', artist: '', dur: 93 },
+  { id: '1VPv73Z6wlYFKqChVaiEAbeTJKAV_hJo_', title: '너에게 못했던 내 마지막 말은', artist: '다비치', dur: 268 },
+  { id: '1nzlgPurs40wkcM2YanS4xTDCVBYssQSW', title: '081', artist: '', dur: 246 },
+  { id: '1W45bLR4HnU83GnN4svSmkbLvWFm0nl0p', title: '057', artist: '', dur: 265 },
+  { id: '1ju_fiqzbQZ1-Tans15dSfme_5o5O-rim', title: '064', artist: '', dur: 257 },
+  { id: '13LDxmWwgzuNAUzL0WQVGEJNp0ETc25GU', title: '075', artist: '', dur: 238 },
+  { id: '19hUC7WsMCx8EY_KVp-YvbxurhaVPZZDJ', title: '079', artist: '', dur: 217 },
+  { id: '1jHqQDPMqjy5lIBZjLvAkOXk91OtbV5z7', title: '123', artist: '', dur: 180 },
+  { id: '13FaXtoktQijtO91xJAK5Xb1R5oNcSssl', title: '456', artist: '', dur: 180 },
+  { id: '1yFTH42HWcX0nf0rFsDfHfxI9dVqYOwVy', title: '시든 꽃에 물을 주듯', artist: 'HYNN', dur: 199 },
+];
+
+const jukeboxDialog = $('jukeboxView');
+const jukeboxAudio = $('jukeboxAudio');
+const jb = {
+  index: 0, playing: false, loading: false, shuffle: false, loop: true, volume: 0.6,
+  loadToken: 0, loadedId: '', error: '',
+};
+try {
+  const s = JSON.parse(localStorage.getItem(JUKEBOX_KEY) || 'null');
+  if (s && typeof s === 'object') {
+    if (Number.isInteger(s.index) && s.index >= 0 && s.index < JUKEBOX_TRACKS.length) jb.index = s.index;
+    jb.shuffle = !!s.shuffle;
+    jb.loop = s.loop !== false;
+    if (typeof s.volume === 'number' && s.volume >= 0 && s.volume <= 1) jb.volume = s.volume;
+  }
+} catch (e) { /* ignore */ }
+function jbSave() {
+  try { localStorage.setItem(JUKEBOX_KEY, JSON.stringify({ index: jb.index, shuffle: jb.shuffle, loop: jb.loop, volume: jb.volume })); } catch (e) { /* ignore */ }
+}
+const jbCache = new Map();     // track id → blob object URL (최근 4곳만 보관)
+const jbPending = new Map();   // track id → Promise<blob url>
+const jbPrefetching = new Set();
+
+function jbFmt(sec) {
+  const n = Math.max(0, Math.floor(Number(sec) || 0));
+  return Math.floor(n / 60) + ':' + String(n % 60).padStart(2, '0');
+}
+function jbB64ToBlob(b64, mime) {
+  const bin = atob(String(b64 || '').replace(/\s+/g, ''));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: mime || 'audio/mpeg' });
+}
+/* hongpage Apps Script(JSONP) — 교차 출처라 <script> 콜백으로 받는다 */
+function jbJsonp(params, timeoutMs = 90000) {
+  return new Promise((resolve, reject) => {
+    const cb = 'mcJukebox' + Date.now().toString(36) + Math.floor(Math.random() * 100000);
+    const s = document.createElement('script');
+    let done = false;
+    const timer = setTimeout(() => finish(new Error('음악을 불러오는 데 시간이 너무 오래 걸려요. 잠시 뒤 다시 눌러 주세요.')), timeoutMs);
+    function finish(err, data) {
+      if (done) return; done = true;
+      clearTimeout(timer);
+      try { delete window[cb]; } catch (e) { window[cb] = undefined; }
+      if (s.parentNode) s.parentNode.removeChild(s);
+      if (err) reject(err); else resolve(data);
+    }
+    window[cb] = (j) => {
+      if (!j || j.ok === false) { finish(new Error((j && j.error) || '음악 서버에서 오류가 났어요.')); return; }
+      finish(null, j.data === undefined ? j : j.data);
+    };
+    s.onerror = () => finish(new Error('음악 서버에 연결하지 못했어요.'));
+    const q = Object.keys(params).map((k) => encodeURIComponent(k) + '=' + encodeURIComponent(params[k]));
+    q.push('callback=' + cb);
+    s.src = HONG_MUSIC_SERVER + (HONG_MUSIC_SERVER.includes('?') ? '&' : '?') + q.join('&');
+    document.head.appendChild(s);
+  });
+}
+function jbTrimCache(keepId) {
+  while (jbCache.size > 4) {
+    let victim = '';
+    for (const k of jbCache.keys()) { if (k !== keepId) { victim = k; break; } }
+    if (!victim) break;
+    try { URL.revokeObjectURL(jbCache.get(victim)); } catch (e) { /* ignore */ }
+    jbCache.delete(victim);
+  }
+}
+function jbEnsureSrc(track) {
+  if (jbCache.has(track.id)) {
+    const u = jbCache.get(track.id);
+    jbCache.delete(track.id); jbCache.set(track.id, u);     // 최근 사용으로 갱신
+    return Promise.resolve(u);
+  }
+  if (jbPending.has(track.id)) return jbPending.get(track.id);
+  const pr = jbJsonp({ action: 'media', id: track.id })
+    .then((data) => {
+      const d = data && data.data ? data.data : data;
+      if (!d || !d.base64) throw new Error('음악 데이터를 받지 못했어요.');
+      const url = URL.createObjectURL(jbB64ToBlob(d.base64, d.mime || 'audio/mpeg'));
+      jbCache.set(track.id, url);
+      jbTrimCache(jb.loadedId);
+      return url;
+    })
+    .finally(() => { jbPending.delete(track.id); });
+  jbPending.set(track.id, pr);
+  return pr;
+}
+function jbErrorText(err) {
+  const m = String((err && err.message) || '');
+  if (/시간|응답|연결/.test(m)) return m;
+  return '이 곡을 불러오지 못했어요' + (m ? ' (' + m + ')' : '') + '. 잠시 뒤 다시 시도해 주세요.';
+}
+function jbNextIndex() {
+  const n = JUKEBOX_TRACKS.length;
+  if (jb.shuffle && n > 1) { let r; do { r = Math.floor(Math.random() * n); } while (r === jb.index); return r; }
+  return (jb.index + 1) % n;
+}
+function jbPrefetchNeighbor() {
+  if (!jb.loop) return;
+  const next = JUKEBOX_TRACKS[jbNextIndex()];
+  if (!next || jbCache.has(next.id) || jbPending.has(next.id) || jbPrefetching.has(next.id)) return;
+  jbPrefetching.add(next.id);
+  setTimeout(() => {
+    jbEnsureSrc(next).catch(() => {}).finally(() => jbPrefetching.delete(next.id));
+  }, 1200);
+}
+function jbSyncScene() {
+  if (scene && scene.setJukeboxPlaying) scene.setJukeboxPlaying(jb.playing);
+}
+function jbSyncUI() {
+  const track = JUKEBOX_TRACKS[jb.index] || JUKEBOX_TRACKS[0];
+  const playBtn = $('jbPlay');
+  if (playBtn) {
+    playBtn.textContent = jb.loading ? '⏳' : (jb.playing ? '⏸' : '▶');
+    playBtn.setAttribute('aria-label', jb.loading ? '불러오는 중' : (jb.playing ? '일시정지' : '재생'));
+    playBtn.title = jb.loading ? '불러오는 중…' : (jb.playing ? '일시정지' : '재생');
+  }
+  const disc = $('jbDisc');
+  if (disc) disc.classList.toggle('spinning', jb.playing && !jb.loading);
+  $('jbNowTitle').textContent = track ? track.title : '곡을 선택해 주세요';
+  $('jbNowArtist').textContent = track ? (track.artist || '') : '';
+  const sh = $('jbShuffle'), lp = $('jbLoop'), vol = $('jbVolume');
+  if (sh) sh.setAttribute('aria-pressed', jb.shuffle ? 'true' : 'false');
+  if (lp) lp.setAttribute('aria-pressed', jb.loop ? 'true' : 'false');
+  if (vol && document.activeElement !== vol) vol.value = String(Math.round(jb.volume * 100));
+  const st = $('jbStatus');
+  if (st) {
+    if (jb.error) st.textContent = jb.error;
+    else if (jb.loading) st.textContent = '「' + track.title + '」 음악을 불러오는 중이에요… (Google Drive에서 받아오는 중)';
+    else if (jb.playing) st.textContent = '♪ 「' + track.title + '」 재생 중 — 창을 닫아도 복도에서 계속 들려요.';
+    else st.textContent = '곡을 누르면 바로 재생돼요. Google Drive 음악은 처음 불러올 때 몇 초 걸려요.';
+  }
+  const chip = $('jukeboxChip'), chipText = $('jukeboxChipText');
+  if (chip) {
+    chip.classList.toggle('playing', jb.playing && !jb.loading);
+    if (chipText) chipText.textContent = jb.playing && !jb.loading ? ('🎵 ' + track.title) : (jb.loading ? '🎵 불러오는 중…' : '🎵 주크박스');
+  }
+  const list = $('jbList');
+  if (list) {
+    for (const btn of list.querySelectorAll('.jb-track')) {
+      const on = Number(btn.dataset.i) === jb.index;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-current', on ? 'true' : 'false');
+      const num = btn.querySelector('.jb-num');
+      if (num) num.textContent = on && jb.playing && !jb.loading ? '♪' : String(Number(btn.dataset.i) + 1).padStart(2, '0');
+    }
+  }
+  jbUpdateProgress();
+}
+function jbUpdateProgress() {
+  const track = JUKEBOX_TRACKS[jb.index] || JUKEBOX_TRACKS[0];
+  const dur = Number.isFinite(jukeboxAudio.duration) && jukeboxAudio.duration > 0 ? jukeboxAudio.duration : (track ? track.dur : 0);
+  const cur = Number.isFinite(jukeboxAudio.currentTime) ? jukeboxAudio.currentTime : 0;
+  const pct = dur > 0 ? Math.min(100, Math.max(0, Math.round((cur / dur) * 100))) : 0;
+  const fill = $('jbProgressFill');
+  if (fill) fill.style.width = pct + '%';
+  const pr = $('jbProgress');
+  if (pr) pr.setAttribute('aria-valuenow', String(pct));
+  $('jbCur').textContent = jbFmt(cur);
+  $('jbDur').textContent = jbFmt(dur);
+}
+function jbRenderList() {
+  const list = $('jbList');
+  if (!list) return;
+  list.replaceChildren();
+  JUKEBOX_TRACKS.forEach((t, i) => {
+    const li = document.createElement('li');
+    const btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'jb-track'; btn.dataset.i = String(i);
+    btn.setAttribute('aria-label', (i + 1) + '번 곡 ' + t.title + (t.artist ? ' — ' + t.artist : '') + ' 재생');
+    const num = document.createElement('span'); num.className = 'jb-num'; num.textContent = String(i + 1).padStart(2, '0');
+    const info = document.createElement('span'); info.className = 'jb-tinfo';
+    const b = document.createElement('b'); b.textContent = t.title;
+    const sm = document.createElement('small'); sm.textContent = t.artist || '내가 올린 음악';
+    info.append(b, sm);
+    const dur = document.createElement('span'); dur.className = 'jb-tdur'; dur.textContent = jbFmt(t.dur);
+    btn.append(num, info, dur);
+    btn.addEventListener('click', () => { jbPlayIndex(i); });
+    li.append(btn);
+    list.append(li);
+  });
+  jbSyncUI();
+}
+async function jbPlayIndex(i) {
+  const n = JUKEBOX_TRACKS.length;
+  i = ((i % n) + n) % n;
+  const track = JUKEBOX_TRACKS[i];
+  if (!track) return;
+  jb.index = i;
+  jb.error = '';
+  jbSave();
+  const token = ++jb.loadToken;
+  jb.loading = true; jb.playing = false;
+  jbSyncUI(); jbSyncScene();
+  try {
+    const url = await jbEnsureSrc(track);
+    if (token !== jb.loadToken) return;
+    if (jb.loadedId !== track.id || jukeboxAudio.src !== url) {
+      jb.loadedId = track.id;
+      jukeboxAudio.src = url;
+      try { jukeboxAudio.load(); } catch (e) { /* ignore */ }
+    }
+    try { jukeboxAudio.volume = Math.max(0, Math.min(1, jb.volume)); } catch (e) { /* ignore */ }
+    await jukeboxAudio.play();
+    if (token !== jb.loadToken) return;
+    jb.loading = false; jb.playing = true;
+    jbSyncUI(); jbSyncScene();
+    jbPrefetchNeighbor();
+  } catch (err) {
+    if (token !== jb.loadToken) return;
+    jb.loading = false; jb.playing = false;
+    jb.error = jbErrorText(err);
+    jbSyncUI(); jbSyncScene();
+  }
+}
+function jbPause() {
+  jb.loadToken++;             // 불러오는 중이었으면 취소
+  try { jukeboxAudio.pause(); } catch (e) { /* ignore */ }
+  jb.loading = false; jb.playing = false; jb.error = '';
+  jbSyncUI(); jbSyncScene();
+}
+function jbToggle() {
+  if (jb.playing) { jbPause(); return; }
+  const track = JUKEBOX_TRACKS[jb.index];
+  if (!track) return;
+  if (jb.loadedId === track.id && jukeboxAudio.src && !jb.loading) {
+    try { jukeboxAudio.volume = Math.max(0, Math.min(1, jb.volume)); } catch (e) { /* ignore */ }
+    jukeboxAudio.play().then(() => {
+      jb.playing = true; jb.loading = false; jb.error = '';
+      jbSyncUI(); jbSyncScene(); jbPrefetchNeighbor();
+    }).catch((err) => {
+      jb.playing = false; jb.error = jbErrorText(err);
+      jbSyncUI(); jbSyncScene();
+    });
+    return;
+  }
+  jbPlayIndex(jb.index);
+}
+function jbNext(auto) {
+  if (auto && !jb.loop) {
+    jb.playing = false; jbSyncUI(); jbSyncScene();
+    return;
+  }
+  jbPlayIndex(jbNextIndex());
+}
+function jbPrev() {
+  if (jb.playing && jukeboxAudio.currentTime > 4) {
+    try { jukeboxAudio.currentTime = 0; } catch (e) { /* ignore */ }
+    return;
+  }
+  jbPlayIndex((jb.index - 1 + JUKEBOX_TRACKS.length) % JUKEBOX_TRACKS.length);
+}
+function openJukebox() {
+  if (scene) scene.setHold(0);
+  if (!jukeboxDialog.open) jukeboxDialog.showModal();
+  jbRenderList();
+  jbSyncUI();
+}
+/** 교육영상 모달이 열릴 때 소리가 겹치지 않게 주크박스를 자동 일시정지한다 */
+function jukeboxPauseForVideo() {
+  if (jb.playing || jb.loading) jbPause();
+}
+
+jukeboxAudio.addEventListener('loadedmetadata', jbUpdateProgress);
+jukeboxAudio.addEventListener('durationchange', jbUpdateProgress);
+jukeboxAudio.addEventListener('timeupdate', jbUpdateProgress);
+jukeboxAudio.addEventListener('play', () => { if (!jb.playing) { jb.playing = true; jb.loading = false; jbSyncUI(); jbSyncScene(); } });
+jukeboxAudio.addEventListener('pause', () => { if (jb.playing) { jb.playing = false; jbSyncUI(); jbSyncScene(); } });
+jukeboxAudio.addEventListener('ended', () => {
+  if (jb.loop) jbNext(true);
+  else { jb.playing = false; jbSyncUI(); jbSyncScene(); }
+});
+jukeboxAudio.addEventListener('error', () => {
+  if (!jb.loadedId || jb.loading) return;
+  jb.playing = false;
+  jb.error = '이 곡을 재생하지 못했어요. 잠시 뒤 다시 눌러 주세요.';
+  jbSyncUI(); jbSyncScene();
+});
+$('jbPlay').addEventListener('click', jbToggle);
+$('jbNext').addEventListener('click', () => jbNext(false));
+$('jbPrev').addEventListener('click', jbPrev);
+$('jbShuffle').addEventListener('click', () => {
+  jb.shuffle = !jb.shuffle; jbSave(); jbSyncUI();
+});
+$('jbLoop').addEventListener('click', () => { jb.loop = !jb.loop; jbSave(); jbSyncUI(); });
+$('jbVolume').addEventListener('input', (e) => {
+  jb.volume = Math.max(0, Math.min(1, Number(e.target.value) / 100));
+  try { jukeboxAudio.volume = jb.volume; } catch (err) { /* ignore */ }
+  jbSave();
+});
+$('jbProgress').addEventListener('click', (e) => {
+  const r = e.currentTarget.getBoundingClientRect();
+  const p = Math.max(0, Math.min(1, (e.clientX - r.left) / Math.max(1, r.width)));
+  const dur = jukeboxAudio.duration;
+  if (Number.isFinite(dur) && dur > 0) {
+    try { jukeboxAudio.currentTime = p * dur; } catch (err) { /* ignore */ }
+    jbUpdateProgress();
+  }
+});
+$('jbProgress').addEventListener('keydown', (e) => {
+  const dur = jukeboxAudio.duration;
+  if (!Number.isFinite(dur) || dur <= 0) return;
+  if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+    e.preventDefault(); e.stopPropagation();
+    const d = e.key === 'ArrowRight' ? 5 : -5;
+    try { jukeboxAudio.currentTime = Math.max(0, Math.min(dur, jukeboxAudio.currentTime + d)); } catch (err) { /* ignore */ }
+  }
+});
+$('jukeboxChip').addEventListener('click', openJukebox);
+jukeboxDialog.addEventListener('close', () => {
+  if (scene && scene.setHold) scene.setHold(0);
+});
+function initJukebox() {
+  try { jukeboxAudio.volume = Math.max(0, Math.min(1, jb.volume)); } catch (e) { /* ignore */ }
+  jbRenderList();
+  jbSyncScene();
+}
+
 /* ───────────── 3D 씬 부팅 ───────────── */
 function showSceneError(err) {
   const el = $('loading');
@@ -635,10 +976,11 @@ async function bootScene() {
       onOpenFilm: (id) => openFilm(id),
       onOpenArt: (id) => openArt(id),
       onOpenLed: () => openSlang(),
+      onOpenJukebox: () => openJukebox(),
       onNearPoster: (id) => { nearFilm = id; updateNearHint(); },
       onWalkToFilm: () => { if (nearFilm) { nearFilm = null; updateNearHint(); } },
       onViewChange: (isGallery) => updateCamUI(isGallery),
-      isBlocked: () => watchDialog.open || adminDialog.open || !entered || entryOpen,
+      isBlocked: () => watchDialog.open || adminDialog.open || jukeboxDialog.open || !entered || entryOpen,
     });
     window.__academy = scene;
     scene.setCeilingLights(ceilingLightsOn);
@@ -1075,6 +1417,7 @@ function fileToBase64(file) {
 function goHome() {
   if (watchDialog.open) watchDialog.close();
   if (adminDialog.open) adminDialog.close();
+  if (jukeboxDialog.open) jukeboxDialog.close();
   if (entryOpen) { entryOverlay.hidden = true; entryOpen = false; }
   nearFilm = null;
   updateNearHint();
@@ -1403,6 +1746,7 @@ if (state.profile.name) {
 bootScene();
 renderChips();
 updateBadge();
+initJukebox();
 loadLocalVideos();
 loadLocalPhotos();
 loadServerList(true);
@@ -1416,4 +1760,22 @@ window.__academyApp = {
   }),
   openFilm,
   openArt,
+  jukebox: {
+    open: openJukebox,
+    playIndex: (i) => jbPlayIndex(i),
+    toggle: jbToggle,
+    pause: jbPause,
+    next: () => jbNext(false),
+    prev: jbPrev,
+    getState: () => ({
+      index: jb.index, title: (JUKEBOX_TRACKS[jb.index] || {}).title || '',
+      playing: jb.playing, loading: jb.loading, shuffle: jb.shuffle, loop: jb.loop,
+      volume: jb.volume, loadedId: jb.loadedId, error: jb.error,
+      tracks: JUKEBOX_TRACKS.length, cached: jbCache.size,
+      readyState: jukeboxAudio.readyState, currentTime: jukeboxAudio.currentTime,
+      duration: jukeboxAudio.duration, paused: jukeboxAudio.paused,
+      blobSrc: /^blob:/.test(jukeboxAudio.src), dialogOpen: jukeboxDialog.open,
+    }),
+    tracks: JUKEBOX_TRACKS.map((t) => ({ id: t.id, title: t.title, artist: t.artist, dur: t.dur })),
+  },
 };

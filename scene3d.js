@@ -998,6 +998,269 @@ export function createAcademyScene(container, opts = {}) {
     scene.add(entranceGlow);
   }
 
+  /* ────────────────────────── 🎵 복도 주크박스 (hongpage_music) ──────────────────────────
+     입구 쪽 갤러리 벽(-Z) 빈 자리에 세우는 클래식 아치형 주크박스.
+     우드 바디 · 네온 아치 테두리 · 스피커 그릴 · 유리창 안 레코드판/음표 · 하단 명판 🎵 JUKEBOX.
+     클릭하면 앱(app.js)이 주크박스 모달을 연다. 음악이 재생 중이면 네온이 반짝이고 레코드가 돈다. */
+  const jukebox3d = (() => {
+    const JB_X = -14.55, JB_Z = -2.74;
+    const W = 1.86, D = 0.62, R = W / 2;
+    const BODY_BOT = 0.10, BODY_H = 1.22, BODY_TOP = BODY_BOT + BODY_H;   // 1.32
+    const ARCH_TOP = 2.42, ARCH_CY = ARCH_TOP - R;                       // 아치 반원 중심(1.49)
+    const FRONT_Z = D / 2;
+    const g = new THREE.Group();
+    g.position.set(JB_X, 0, JB_Z);
+    scene.add(g);
+
+    const matWood = new THREE.MeshStandardMaterial({ map: darkWoodMap, color: 0xc08a58, roughness: 0.46, metalness: 0.06, envMapIntensity: 0.5 });
+    const matWoodDark = new THREE.MeshStandardMaterial({ map: darkWoodMap, color: 0x7c5434, roughness: 0.55, envMapIntensity: 0.35 });
+    const matBrass = new THREE.MeshStandardMaterial({ color: 0xdcb772, roughness: 0.28, metalness: 0.85, envMapIntensity: 1.0 });
+    const matChrome = new THREE.MeshStandardMaterial({ color: 0xdfe4ea, roughness: 0.22, metalness: 0.9, envMapIntensity: 1.05 });
+
+    // 1) 받침대 · 아래 몸통
+    const plinth = new THREE.Mesh(new THREE.BoxGeometry(W + 0.14, BODY_BOT, D + 0.10), matWoodDark);
+    plinth.position.set(0, BODY_BOT / 2, 0); plinth.castShadow = true; plinth.receiveShadow = true; g.add(plinth);
+    const lower = new THREE.Mesh(new THREE.BoxGeometry(W, BODY_H, D), matWood);
+    lower.position.set(0, BODY_BOT + BODY_H / 2, 0); lower.castShadow = true; lower.receiveShadow = true; g.add(lower);
+
+    // 2) 아치형 윗몸통 — 반원 아치를 밀어낸 ExtrudeGeometry
+    {
+      const shape = new THREE.Shape();
+      shape.moveTo(-R, BODY_TOP);
+      shape.lineTo(R, BODY_TOP);
+      shape.lineTo(R, ARCH_CY);
+      shape.absarc(0, ARCH_CY, R, 0, Math.PI, false);
+      shape.lineTo(-R, BODY_TOP);
+      const geo = new THREE.ExtrudeGeometry(shape, { depth: D, bevelEnabled: true, bevelSize: 0.015, bevelThickness: 0.015, bevelSegments: 2, curveSegments: 36 });
+      geo.translate(0, 0, -D / 2);
+      const arch = new THREE.Mesh(geo, matWood);
+      arch.castShadow = true; arch.receiveShadow = true; g.add(arch);
+    }
+
+    // 3) 금장 트림 · 모서리 기둥
+    for (const [bw, bh, bd, by, bz] of [
+      [W + 0.05, 0.055, D + 0.03, BODY_TOP + 0.01, 0],
+      [W + 0.10, 0.035, D + 0.07, BODY_BOT + 0.055, 0],
+    ]) {
+      const band = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, bd), matBrass);
+      band.position.set(0, by, bz); band.castShadow = true; g.add(band);
+    }
+    for (const sx of [-1, 1]) {
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.055, BODY_H - 0.06, 0.035), matBrass);
+      pillar.position.set(sx * (R - 0.02), BODY_BOT + BODY_H / 2, FRONT_Z + 0.008);
+      pillar.castShadow = true; g.add(pillar);
+    }
+
+    // 4) 유리창(아치 모양 어두운 배경) + 네온 아치 테두리
+    const archShape2D = (rad, yBase, yTop) => {
+      const s = new THREE.Shape();
+      const cy = yTop - rad;
+      s.moveTo(-rad, yBase); s.lineTo(rad, yBase); s.lineTo(rad, cy);
+      s.absarc(0, cy, rad, 0, Math.PI, false); s.lineTo(-rad, yBase);
+      return s;
+    };
+    const IN_RAD = 0.62, IN_BASE = 1.40, IN_TOP = 2.14, IN_CY = IN_TOP - IN_RAD;
+    {
+      const bgGeo = new THREE.ShapeGeometry(archShape2D(IN_RAD, IN_BASE, IN_TOP), 36);
+      const winBg = new THREE.Mesh(bgGeo, new THREE.MeshBasicMaterial({ color: 0x0a1326, toneMapped: false }));
+      winBg.position.set(0, 0, FRONT_Z + 0.004);
+      g.add(winBg);
+      // 창 안 은은한 별빛 그라데이션
+      const wc = makeCanvas(256, 256), wg = wc.getContext('2d');
+      const wgr = wg.createLinearGradient(0, 0, 0, 256);
+      wgr.addColorStop(0, 'rgba(76,66,150,.55)'); wgr.addColorStop(0.55, 'rgba(28,30,84,.35)'); wgr.addColorStop(1, 'rgba(8,12,28,0)');
+      wg.fillStyle = wgr; wg.fillRect(0, 0, 256, 256);
+      const wGlow = new THREE.Mesh(new THREE.PlaneGeometry(IN_RAD * 2, IN_TOP - IN_BASE), new THREE.MeshBasicMaterial({ map: canvasTex(wc, { aniso }), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+      wGlow.position.set(0, (IN_BASE + IN_TOP) / 2, FRONT_Z + 0.005);
+      g.add(wGlow);
+      // 창 테두리 금장 아치
+      const frameShape = archShape2D(IN_RAD + 0.035, IN_BASE - 0.02, IN_TOP + 0.03);
+      const hole = archShape2D(IN_RAD, IN_BASE, IN_TOP);
+      frameShape.holes.push(new THREE.Path(hole.getPoints(48)));
+      const frameMesh = new THREE.Mesh(new THREE.ShapeGeometry(frameShape, 48), matBrass);
+      frameMesh.position.set(0, 0, FRONT_Z + 0.02);
+      g.add(frameMesh);
+    }
+
+    const NEON_PINK = new THREE.Color(0xff5fa2), NEON_GOLD = new THREE.Color(0xffd27a);
+    const neonOuterMat = new THREE.MeshBasicMaterial({ color: NEON_PINK.clone(), toneMapped: false });
+    const neonInnerMat = new THREE.MeshBasicMaterial({ color: NEON_GOLD.clone(), toneMapped: false });
+    const archTube = (rad, yBase, cy, mat, z) => {
+      const pts = [new THREE.Vector3(-rad, yBase, 0)];
+      const segs = 30;
+      for (let i = 0; i <= segs; i++) {
+        const a = Math.PI - (i * Math.PI) / segs;
+        pts.push(new THREE.Vector3(Math.cos(a) * rad, cy + Math.sin(a) * rad, 0));
+      }
+      pts.push(new THREE.Vector3(rad, yBase, 0));
+      const curve = new THREE.CatmullRomCurve3(pts, false, 'catmullrom', 0.0);
+      const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 140, 0.03, 8, false), mat);
+      tube.position.z = z;
+      g.add(tube);
+      return tube;
+    };
+    archTube(0.83, BODY_TOP + 0.06, ARCH_CY, neonOuterMat, FRONT_Z + 0.045);
+    archTube(0.66, IN_BASE - 0.04, IN_CY, neonInnerMat, FRONT_Z + 0.045);
+    // 아치 위쪽 별 장식
+    for (const [sx, sy, sr] of [[0, ARCH_TOP + 0.07, 0.07], [-0.72, 2.27, 0.035], [0.72, 2.27, 0.035]]) {
+      const star = new THREE.Mesh(new THREE.CircleGeometry(sr, 20), neonInnerMat);
+      star.position.set(sx, sy, FRONT_Z + 0.05);
+      g.add(star);
+    }
+
+    // 5) 유리창 안 레코드판 (재생 중에 회전) + 톤암
+    const recordCanvas = makeCanvas(512, 512);
+    {
+      const rc = recordCanvas.getContext('2d');
+      rc.fillStyle = '#12141c'; rc.beginPath(); rc.arc(256, 256, 250, 0, TAU); rc.fill();
+      for (let r = 244; r > 100; r -= 7) {
+        rc.strokeStyle = r % 2 ? 'rgba(255,255,255,.055)' : 'rgba(150,190,255,.11)';
+        rc.lineWidth = 1.7; rc.beginPath(); rc.arc(256, 256, r, 0, TAU); rc.stroke();
+      }
+      // 빛이 스치는 반사 띠
+      rc.save(); rc.beginPath(); rc.arc(256, 256, 246, 0, TAU); rc.clip();
+      rc.fillStyle = 'rgba(255,255,255,.08)';
+      rc.beginPath(); rc.moveTo(256, 256); rc.arc(256, 256, 250, -2.25, -1.72); rc.closePath(); rc.fill();
+      rc.beginPath(); rc.moveTo(256, 256); rc.arc(256, 256, 250, 0.89, 1.42); rc.closePath(); rc.fill();
+      rc.restore();
+      const lg = rc.createRadialGradient(220, 220, 8, 256, 256, 88);
+      lg.addColorStop(0, '#ffd98a'); lg.addColorStop(0.55, '#ff7597'); lg.addColorStop(1, '#b3175a');
+      rc.fillStyle = lg; rc.beginPath(); rc.arc(256, 256, 86, 0, TAU); rc.fill();
+      rc.strokeStyle = 'rgba(255,255,255,.7)'; rc.lineWidth = 4; rc.beginPath(); rc.arc(256, 256, 86, 0, TAU); rc.stroke();
+      rc.fillStyle = '#fff7e6'; rc.textAlign = 'center'; rc.textBaseline = 'middle';
+      rc.font = '800 76px "Malgun Gothic","Apple SD Gothic Neo",sans-serif';
+      rc.fillText('♪', 256, 262);
+      rc.fillStyle = '#18131d'; rc.beginPath(); rc.arc(256, 256, 10, 0, TAU); rc.fill();
+    }
+    const record = new THREE.Mesh(
+      new THREE.CircleGeometry(0.375, 48),
+      new THREE.MeshBasicMaterial({ map: canvasTex(recordCanvas, { aniso }), transparent: true, toneMapped: false }),
+    );
+    record.position.set(-0.02, 1.74, FRONT_Z + 0.03);
+    g.add(record);
+    // 톤암 (오른쪽 위에서 레코드 위로)
+    {
+      const pivot = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.03, 20), matChrome);
+      pivot.rotation.x = Math.PI / 2; pivot.position.set(0.51, 1.92, FRONT_Z + 0.045); g.add(pivot);
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.5, 0.02), matChrome);
+      arm.position.set(0.40, 1.77, FRONT_Z + 0.048); arm.rotation.z = -0.5; g.add(arm);
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.075, 0.03), matBrass);
+      head.position.set(0.31, 1.61, FRONT_Z + 0.052); head.rotation.z = -0.5; g.add(head);
+    }
+    // 유리 반사 (살짝 비스듬한 흰 띠)
+    {
+      const gl = makeCanvas(256, 256), gg = gl.getContext('2d');
+      const gr = gg.createLinearGradient(0, 0, 256, 256);
+      gr.addColorStop(0, 'rgba(255,255,255,.20)'); gr.addColorStop(0.35, 'rgba(255,255,255,.05)'); gr.addColorStop(0.6, 'rgba(255,255,255,0)');
+      gg.fillStyle = gr; gg.fillRect(0, 0, 256, 256);
+      const glass = new THREE.Mesh(new THREE.PlaneGeometry(IN_RAD * 2, IN_TOP - IN_BASE), new THREE.MeshBasicMaterial({ map: canvasTex(gl), transparent: true, depthWrite: false, toneMapped: false }));
+      glass.position.set(0, (IN_BASE + IN_TOP) / 2, FRONT_Z + 0.06);
+      g.add(glass);
+    }
+
+    // 6) 떠다니는 음표 스프라이트 (재생 중에 살아난다)
+    const noteTextures = [
+      { ch: '♪', color: '#ff7ab8' }, { ch: '♫', color: '#ffd27a' }, { ch: '♬', color: '#7ce7ff' },
+    ].map(({ ch, color }) => {
+      const c = makeCanvas(128, 128), x = c.getContext('2d');
+      x.textAlign = 'center'; x.textBaseline = 'middle';
+      x.shadowColor = color; x.shadowBlur = 16;
+      x.fillStyle = color; x.font = '800 88px "Malgun Gothic","Apple SD Gothic Neo",sans-serif';
+      x.fillText(ch, 64, 68);
+      return canvasTex(c, { aniso });
+    });
+    const notes = [];
+    {
+      const defs = [
+        [-0.44, 1.84, 0.0, 0], [0.46, 1.56, 1.3, 1], [-0.36, 1.55, 2.2, 2],
+        [0.38, 1.96, 3.1, 0], [0.0, 2.05, 4.0, 2], [-0.02, 1.45, 5.0, 1],
+      ];
+      for (const [nx, ny, ph, ti] of defs) {
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: noteTextures[ti], transparent: true, depthWrite: false, opacity: 0.2, toneMapped: false }));
+        sp.position.set(nx, ny, FRONT_Z + 0.09);
+        sp.scale.set(0.2, 0.2, 1);
+        sp.userData = { bx: nx, by: ny, ph, speed: 1.4 + (ph % 1.1) };
+        g.add(sp); notes.push(sp);
+      }
+    }
+
+    // 7) 스피커 그릴 (캔버스 텍스처) — 재생 중에 은은하게 밝아진다
+    const grilleCanvas = makeCanvas(1024, 420);
+    {
+      const x = grilleCanvas.getContext('2d');
+      const bg = x.createLinearGradient(0, 0, 0, 420);
+      bg.addColorStop(0, '#221812'); bg.addColorStop(0.5, '#2f2117'); bg.addColorStop(1, '#140e0a');
+      x.fillStyle = bg; roundRect(x, 4, 4, 1016, 412, 28); x.fill();
+      x.strokeStyle = '#dcb772'; x.lineWidth = 8; roundRect(x, 10, 10, 1004, 400, 24); x.stroke();
+      x.strokeStyle = 'rgba(220,183,114,.45)'; x.lineWidth = 3; roundRect(x, 26, 26, 972, 368, 18); x.stroke();
+      for (const cx of [252, 772]) {
+        x.fillStyle = '#0e0b09'; x.beginPath(); x.arc(cx, 210, 128, 0, TAU); x.fill();
+        x.strokeStyle = '#e7c57a'; x.lineWidth = 10; x.beginPath(); x.arc(cx, 210, 128, 0, TAU); x.stroke();
+        x.strokeStyle = '#8b6935'; x.lineWidth = 4; x.beginPath(); x.arc(cx, 210, 110, 0, TAU); x.stroke();
+        // 메시 — 동심원 + 방사선
+        x.strokeStyle = 'rgba(220,195,150,.28)'; x.lineWidth = 2;
+        for (let r = 18; r < 104; r += 14) { x.beginPath(); x.arc(cx, 210, r, 0, TAU); x.stroke(); }
+        for (let k = 0; k < 16; k++) {
+          const a = (k * Math.PI) / 8;
+          x.beginPath(); x.moveTo(cx + Math.cos(a) * 16, 210 + Math.sin(a) * 16); x.lineTo(cx + Math.cos(a) * 104, 210 + Math.sin(a) * 104); x.stroke();
+        }
+        x.fillStyle = '#dcb772'; x.beginPath(); x.arc(cx, 210, 22, 0, TAU); x.fill();
+        x.fillStyle = '#1b130d'; x.beginPath(); x.arc(cx, 210, 9, 0, TAU); x.fill();
+      }
+      // 가운데 세로 크롬 슬랫 + 양끝 음표
+      for (let i = -2; i <= 2; i++) {
+        const bar = x.createLinearGradient(512 + i * 32 - 6, 0, 512 + i * 32 + 6, 0);
+        bar.addColorStop(0, '#6d747e'); bar.addColorStop(0.5, '#eef2f7'); bar.addColorStop(1, '#5c636d');
+        x.fillStyle = bar; roundRect(x, 512 + i * 32 - 6, 58, 12, 304, 6); x.fill();
+      }
+      x.fillStyle = '#dcb772'; x.font = '800 64px "Malgun Gothic","Apple SD Gothic Neo",sans-serif';
+      x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText('♪', 62, 210); x.fillText('♫', 962, 210);
+    }
+    const grilleMat = new THREE.MeshBasicMaterial({ map: canvasTex(grilleCanvas, { aniso }), toneMapped: false });
+    const grille = new THREE.Mesh(new THREE.PlaneGeometry(1.56, 0.64), grilleMat);
+    grille.position.set(0, 0.78, FRONT_Z + 0.012);
+    g.add(grille);
+
+    // 8) 하단 명판 🎵 JUKEBOX
+    const plateCanvas = makeCanvas(1024, 160);
+    {
+      const x = plateCanvas.getContext('2d');
+      const bg = x.createLinearGradient(0, 0, 0, 160);
+      bg.addColorStop(0, '#182746'); bg.addColorStop(1, '#0a1223');
+      x.fillStyle = bg; roundRect(x, 4, 4, 1016, 152, 22); x.fill();
+      x.strokeStyle = '#e2bd74'; x.lineWidth = 7; roundRect(x, 10, 10, 1004, 140, 16); x.stroke();
+      x.textAlign = 'center'; x.textBaseline = 'middle';
+      x.shadowColor = 'rgba(255,150,210,.95)'; x.shadowBlur = 18;
+      x.fillStyle = '#ffe3a1';
+      x.font = '800 86px "Malgun Gothic","Noto Color Emoji","Apple SD Gothic Neo",sans-serif';
+      x.fillText('🎵 JUKEBOX', 512, 84);
+      x.shadowBlur = 0;
+    }
+    const plateMat = new THREE.MeshBasicMaterial({ map: canvasTex(plateCanvas, { aniso }), toneMapped: false });
+    const plate = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 0.235), plateMat);
+    plate.position.set(0, 0.245, FRONT_Z + 0.014);
+    g.add(plate);
+
+    // 9) 네온 번짐(할로) + 주크박스 전용 불빛
+    const haloMat = new THREE.MeshBasicMaterial({ map: haloMap, transparent: true, opacity: 0.15, depthWrite: false, blending: THREE.AdditiveBlending, color: 0xff86c8, toneMapped: false });
+    const halo = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 3.4), haloMat);
+    halo.position.set(0, 1.82, FRONT_Z + 0.02);
+    g.add(halo);
+    const light = new THREE.PointLight(0xff8ad0, 0, 7.5, 2);
+    light.position.set(JB_X, 1.9, JB_Z + 1.15);
+    scene.add(light);
+
+    // 10) 클릭 영역 (보이지 않는 박스)
+    const hit = new THREE.Mesh(
+      new THREE.BoxGeometry(W + 0.28, ARCH_TOP + 0.24, D + 0.36),
+      new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }),
+    );
+    hit.position.set(0, (ARCH_TOP + 0.24) / 2, 0.05);
+    g.add(hit);
+
+    return { group: g, hit, record, notes, neonOuterMat, neonInnerMat, neonPink: NEON_PINK, neonGold: NEON_GOLD, haloMat, grilleMat, plateMat, light, x: JB_X, y: ARCH_TOP, z: JB_Z, frontZ: JB_Z + FRONT_Z };
+  })();
+
   /* ────────────────────────── 포스터 시스템 ────────────────────────── */
   const posterRoot = new THREE.Group();
   scene.add(posterRoot);
@@ -1738,6 +2001,12 @@ export function createAcademyScene(container, opts = {}) {
     return raycaster.intersectObjects([ledBezel, ledScreen, ledSign, ledSignFace], false).length > 0;
   }
 
+  // 입구 쪽 주크박스를 눌렀는지 — 보이지 않는 박스가 클릭 영역
+  function pickJukebox() {
+    raycaster.setFromCamera(ndc, camera);
+    return raycaster.intersectObject(jukebox3d.hit, false).length > 0;
+  }
+
   syncPhotos([]);   // 기본 사계절 갤러리 4점
 
   /* ────────────────────────── 아바타 (4방향 빌보드 캐릭터) ────────────────────────── */
@@ -1988,7 +2257,7 @@ export function createAcademyScene(container, opts = {}) {
     x: START_X, z: 0, targetX: null, targetZ: null, pendingFilm: null,
     vx: 0, vz: 0, moveX: 0, moveZ: 0,
     phase: 0, walkAmt: 0, camX: START_X, camZ: 0, nearFilm: null, hoverFilm: null, hoverArt: null,
-    hoverLed: false,
+    hoverLed: false, hoverJukebox: false,
     suppress: new Set(), dwell: 0, dwellFilm: null, yaw: IDLE_YAW, posterLook: 0,
     camOrbit: 0, camOrbitTarget: 0, camFocus: START_X, portrait: false,
   };
@@ -2191,6 +2460,12 @@ export function createAcademyScene(container, opts = {}) {
       opts.onOpenLed?.();
       return;
     }
+    // 입구 쪽 주크박스 — 클릭하면 주크박스 모달을 연다
+    if (pickJukebox()) {
+      stopMove();
+      opts.onOpenJukebox?.();
+      return;
+    }
     // 반대편 사진 갤러리 — 클릭하면 그 자리에서 큰 사진 감상
     const artId = pickArt();
     if (artId) {
@@ -2248,6 +2523,39 @@ export function createAcademyScene(container, opts = {}) {
   const ro = new ResizeObserver(resize);
   ro.observe(container);
   resize();
+
+  /* ── 🎵 주크박스 애니메이션 — 재생 중이면 네온 아치가 은은하게 반짝이고 레코드판·음표가 살아난다 ── */
+  let jbPlaying = false;
+  let jbBlend = 0;
+  function updateJukebox(dt) {
+    jbBlend = damp(jbBlend, jbPlaying ? 1 : 0, 4.2, dt);
+    const night = nightK;
+    const hover = state.hoverJukebox ? 1 : 0;
+    const t = elapsed;
+    const pulse = 0.5 + 0.5 * Math.sin(t * (3.0 + jbBlend * 3.2));
+    // 네온 아치 — 평소에도 은은히 빛나고, 재생 중에는 리듬처럼 반짝인다
+    const neonBase = 0.55 + 0.28 * night + 0.18 * hover;
+    const neonPlay = jbBlend * (0.55 + 0.55 * pulse + 0.10 * Math.sin(t * 7.3));
+    jukebox3d.neonOuterMat.color.copy(jukebox3d.neonPink).multiplyScalar(neonBase + neonPlay);
+    jukebox3d.neonInnerMat.color.copy(jukebox3d.neonGold).multiplyScalar(neonBase * 0.92 + neonPlay * 0.9);
+    jukebox3d.haloMat.opacity = 0.10 + night * 0.22 + hover * 0.18 + jbBlend * (0.26 + 0.20 * pulse);
+    jukebox3d.light.intensity = (1.4 + 5.2 * night + 1.6 * hover) * (0.35 + 0.65 * jbBlend) * (0.86 + 0.14 * pulse);
+    // 레코드판 — 재생 중에만 돈다(멈추면 천천히 멈춤)
+    jukebox3d.record.rotation.z -= dt * (0.35 + 4.4 * jbBlend);
+    // 음표 — 재생 중에는 위아래로 떠오르며 반짝, 멈추면 가라앉는다
+    for (const sp of jukebox3d.notes) {
+      const u = sp.userData;
+      sp.position.y = u.by + Math.sin(t * u.speed + u.ph) * (0.025 + 0.075 * jbBlend) + 0.05 * jbBlend * Math.sin(t * 0.8 + u.ph);
+      sp.position.x = u.bx + Math.sin(t * 0.9 + u.ph * 1.7) * 0.035 * jbBlend;
+      const tw = 0.55 + 0.45 * Math.abs(Math.sin(t * (1.6 + u.speed * 0.4) + u.ph));
+      sp.material.opacity = 0.14 + jbBlend * 0.82 * tw;
+      const sc = 0.17 + 0.07 * jbBlend + 0.035 * jbBlend * tw;
+      sp.scale.set(sc, sc, 1);
+    }
+    // 스피커 그릴·명판 — 재생 중에 살짝 밝아진다
+    jukebox3d.grilleMat.color.setScalar(0.86 + night * 0.14 + jbBlend * (0.08 + 0.14 * pulse));
+    jukebox3d.plateMat.color.setScalar(0.9 + night * 0.1 + hover * 0.06 + jbBlend * 0.12 * pulse);
+  }
 
   function frame() {
     raf = requestAnimationFrame(frame);
@@ -2415,6 +2723,7 @@ export function createAcademyScene(container, opts = {}) {
     }
 
     /* 포스터 하이라이트 + 호버 */
+    updateJukebox(dt);
     if (pointer.inside && !pointer.down) {
       setNdc({ clientX: pointer.x, clientY: pointer.y });
       const artHover = pickArt();
@@ -2422,11 +2731,13 @@ export function createAcademyScene(container, opts = {}) {
       state.hoverFilm = opts.isBlocked?.() ? null : h;
       state.hoverArt = opts.isBlocked?.() ? null : artHover;
       state.hoverLed = opts.isBlocked?.() ? false : pickLed();
-      dom.style.cursor = (state.hoverFilm || state.hoverArt || state.hoverLed) ? 'pointer' : 'default';
+      state.hoverJukebox = opts.isBlocked?.() ? false : pickJukebox();
+      dom.style.cursor = (state.hoverFilm || state.hoverArt || state.hoverLed || state.hoverJukebox) ? 'pointer' : 'default';
     } else if (!pointer.inside) {
       state.hoverFilm = null;
       state.hoverArt = null;
       state.hoverLed = false;
+      state.hoverJukebox = false;
     }
     // LED 전광판 — 마우스를 자리에 올리면 살짝 밝아진다
     matLedScreen.color.setScalar(damp(matLedScreen.color.r, state.hoverLed ? 1.12 : 1, 10, dt));
@@ -2483,7 +2794,7 @@ export function createAcademyScene(container, opts = {}) {
     syncPhotos,
     getArtImage(id) { return artDataUrls.get(id) || ''; },
     // 테스트·진단용: 화면 좌표(클라이언트 px)에서 무엇이 잡히는지
-    pickAt(x, y) { setNdc({ clientX: x, clientY: y }); return { art: pickArt(), film: pickPoster(), led: pickLed() }; },
+    pickAt(x, y) { setNdc({ clientX: x, clientY: y }); return { art: pickArt(), film: pickPoster(), led: pickLed(), jukebox: pickJukebox() }; },
     getArtScreen(id) {
       const e = artById.get(id);
       if (!e) return null;
@@ -2521,6 +2832,28 @@ export function createAcademyScene(container, opts = {}) {
       return { x, y, visible: v.z < 1 && Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1, ndcX: Math.round(v.x * 1000) / 1000, ndcY: Math.round(v.y * 1000) / 1000 };
     },
     getLedTexture() { return ledCanvas.toDataURL('image/png'); },
+    /* 🎵 주크박스 — 재생 상태에 따라 네온·레코드·음표 애니메이션을 켜고 끈다 */
+    setJukeboxPlaying(on) { jbPlaying = !!on; return jbPlaying; },
+    getJukeboxState() { return { playing: jbPlaying, blend: Math.round(jbBlend * 1000) / 1000, hover: !!state.hoverJukebox }; },
+    getJukeboxDebug() {
+      const mats = { grille: jukebox3d.grilleMat, plate: jukebox3d.plateMat, outer: jukebox3d.neonOuterMat, inner: jukebox3d.neonInnerMat, halo: jukebox3d.haloMat };
+      const out = {};
+      for (const k of Object.keys(mats)) {
+        const m = mats[k];
+        out[k] = { type: m.type, color: m.color ? m.color.getHexString() : '', r: m.color ? Math.round(m.color.r * 1000) / 1000 : 0, map: !!m.map, mapOk: !!(m.map && m.map.image), opacity: m.opacity, visible: m.visible };
+      }
+      out.record = { visible: jukebox3d.record.visible, map: !!jukebox3d.record.material.map, rot: jukebox3d.record.rotation.z, col: jukebox3d.record.material.color.getHexString() };
+      out.notes = jukebox3d.notes.map((s) => ({ op: Math.round(s.material.opacity * 100) / 100, col: s.material.color.getHexString(), map: !!s.material.map }));
+      out.nightK = Math.round(nightK * 1000) / 1000;
+      return out;
+    },
+    getJukeboxScreen() {
+      const v = new THREE.Vector3(jukebox3d.x, 1.62, jukebox3d.frontZ + 0.06).project(camera);
+      const r = dom.getBoundingClientRect();
+      const x = Math.round(r.left + (v.x * 0.5 + 0.5) * r.width);
+      const y = Math.round(r.top + (-v.y * 0.5 + 0.5) * r.height);
+      return { x, y, visible: v.z < 1 && Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1, ndcX: Math.round(v.x * 1000) / 1000, ndcY: Math.round(v.y * 1000) / 1000 };
+    },
     // 진단용: 전광판 화면 네 모서리의 화면 좌표(좌상·우상·좌하·우하)
     getLedRect() {
       const w = LED_W / 2, h = LED_H / 2, gx = ledGroup.position.x - 0.081, gy = ledGroup.position.y;
@@ -2582,7 +2915,8 @@ export function createAcademyScene(container, opts = {}) {
         vx: Math.round(state.vx * 100) / 100, vz: Math.round(state.vz * 100) / 100, camX: state.camX,
         moveX: state.moveX, moveZ: state.moveZ, nearFilm: state.nearFilm,
         camOrbit: Math.round(state.camOrbit * 1000) / 1000, camOrbitTarget: Math.round(state.camOrbitTarget * 1000) / 1000,
-        hoverArt: state.hoverArt, hoverLed: state.hoverLed,
+        hoverArt: state.hoverArt, hoverLed: state.hoverLed, hoverJukebox: state.hoverJukebox,
+        jukebox: { playing: jbPlaying, blend: Math.round(jbBlend * 1000) / 1000 },
         led: { source: ledState.source, updatedAt: ledState.updatedAt, count: ledState.items.length,
           offset: Math.round(ledState.offset * 10) / 10, totalW: ledState.totalW },
         camPos: { x: Math.round(camPos.x * 100) / 100, y: Math.round(camPos.y * 100) / 100, z: Math.round(camPos.z * 100) / 100 },

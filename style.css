@@ -81,6 +81,24 @@ button:focus-visible, input:focus-visible, a:focus-visible {
 .pill-dark { background: rgba(23, 56, 46, 0.84); color: #f8f3e4; border: 1px solid rgba(255, 255, 255, 0.16); }
 .pill-glass { background: rgba(252, 249, 240, 0.86); color: #2a493f; border: 1px solid rgba(130, 110, 68, 0.2); }
 
+/* 🎵 주크박스 상태 칩 (상단 HUD) */
+.jukebox-chip {
+  pointer-events: auto; cursor: pointer; font-family: inherit;
+  background: rgba(252, 249, 240, 0.92); color: #2a493f;
+  border: 1px solid rgba(160, 130, 100, 0.34);
+  transition: background 0.18s, border-color 0.18s, color 0.18s;
+  max-width: 240px;
+}
+.jukebox-chip:hover { background: #fff6e4; border-color: #c9a56a; }
+.jukebox-chip #jukeboxChipText { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.jukebox-chip .jb-eq { display: inline-flex; align-items: flex-end; gap: 2px; height: 12px; flex: 0 0 auto; }
+.jukebox-chip .jb-eq i { display: block; width: 2.5px; height: 4px; border-radius: 1px; background: #b7a37e; transition: background 0.2s; }
+.jukebox-chip.playing { background: linear-gradient(135deg, #2a1738, #4a1f45); color: #ffe3a1; border-color: rgba(255, 150, 210, 0.55); box-shadow: 0 4px 16px rgba(80, 20, 70, 0.35); }
+.jukebox-chip.playing .jb-eq i { background: #ff9ed2; animation: jbEq 0.8s ease-in-out infinite; }
+.jukebox-chip.playing .jb-eq i:nth-child(2) { animation-delay: 0.17s; }
+.jukebox-chip.playing .jb-eq i:nth-child(3) { animation-delay: 0.34s; }
+@keyframes jbEq { 0%, 100% { height: 3px; } 50% { height: 12px; } }
+
 .hud { position: absolute; top: 12px; left: 12px; display: flex; gap: 8px; z-index: 6; pointer-events: none; flex-wrap: wrap; }
 .hint {
   position: absolute; top: 12px; right: 12px; z-index: 6; margin: 0;
@@ -278,6 +296,62 @@ button.danger:hover { background: #fbe4e0; }
   box-shadow: 0 30px 80px rgba(5, 20, 15, 0.5);
   max-height: 94dvh; overflow-y: auto;
 }
+/* 🎵 주크박스 모달 */
+.jukebox-dialog { width: min(94vw, 700px); }
+.jb-now {
+  display: flex; align-items: center; gap: 14px;
+  background: linear-gradient(135deg, #1b1230, #3a1638 58%, #1a2540);
+  color: #fff; border-radius: 16px; padding: 14px 16px;
+  box-shadow: inset 0 0 0 1px rgba(255, 190, 120, 0.28), 0 10px 24px rgba(26, 12, 36, 0.28);
+}
+.jb-disc {
+  width: 74px; height: 74px; flex: 0 0 auto; border-radius: 50%;
+  background: radial-gradient(circle, #ff8ab8 0 16%, #ffd27a 16% 25%, #17151f 26% 100%);
+  box-shadow: 0 0 0 3px #e2bd74, 0 0 22px rgba(255, 130, 200, 0.45);
+  display: grid; place-items: center; font-size: 20px; color: #241326; font-weight: 800;
+}
+.jb-disc.spinning { animation: jbSpin 3.2s linear infinite; }
+@keyframes jbSpin { to { transform: rotate(360deg); } }
+.jb-now-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.jb-now-label { font-size: 10px; letter-spacing: 0.18em; color: #ffb8dc; font-weight: 800; }
+#jbNowTitle { font-size: 17px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.jb-now-artist { font-size: 12.5px; color: #ffd9a1; font-weight: 600; min-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.jb-progress { height: 8px; background: rgba(255, 255, 255, 0.16); border-radius: 999px; margin-top: 8px; cursor: pointer; overflow: hidden; }
+#jbProgressFill { height: 100%; width: 0%; background: linear-gradient(90deg, #ff79b7, #ffd27a); border-radius: 999px; transition: width 0.2s linear; }
+.jb-times { display: flex; justify-content: space-between; font-size: 11px; color: #cbb8dd; margin-top: 3px; font-variant-numeric: tabular-nums; }
+.jb-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin: 12px 0 6px; }
+.jb-ctrl {
+  padding: 9px 13px; border-radius: 12px; border: 1px solid #cdbfa6;
+  background: #fffdf7; color: #2b463c; font-weight: 800; font-size: 13px;
+  transition: background 0.15s, border-color 0.15s, color 0.15s, transform 0.1s;
+}
+.jb-ctrl:hover { background: #f4ebd8; }
+.jb-ctrl:active { transform: translateY(1px); }
+.jb-ctrl.jb-play { min-width: 56px; font-size: 17px; background: linear-gradient(180deg, #3d2a6b, #5b2a5c); border-color: #3a2458; color: #fff; }
+.jb-ctrl.jb-play:hover { filter: brightness(1.1); }
+.jb-ctrl.jb-tog[aria-pressed="true"] { background: #2f6f5c; border-color: #24594a; color: #fff; }
+.jb-tog[aria-pressed="false"] { opacity: 0.78; }
+.jb-vol { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; font-size: 13px; }
+.jb-vol input[type="range"] { width: 112px; accent-color: #b3478e; }
+.jb-status { margin: 2px 0 8px; font-size: 12.5px; font-weight: 600; color: #6a5a72; min-height: 18px; line-height: 1.45; }
+.jb-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; max-height: min(38dvh, 340px); overflow-y: auto; }
+.jb-track {
+  width: 100%; display: flex; align-items: center; gap: 10px; text-align: left;
+  padding: 8px 12px; border-radius: 11px; border: 1px solid #e0d6c0;
+  background: #fffdf7; color: #22362f; font-weight: 600; font-size: 13px;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+.jb-track:hover { background: #f6efe0; }
+.jb-track .jb-num { width: 22px; flex: 0 0 auto; text-align: center; font-size: 11.5px; font-weight: 800; color: #9a8a6a; font-variant-numeric: tabular-nums; }
+.jb-track .jb-tinfo { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+.jb-track .jb-tinfo b { font-size: 13.5px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.jb-track .jb-tinfo small { font-size: 11px; color: #7c8a80; }
+.jb-track .jb-tdur { font-size: 11.5px; color: #7c8a80; font-variant-numeric: tabular-nums; flex: 0 0 auto; }
+.jb-track.active { background: linear-gradient(135deg, #27163a, #4a1f45); border-color: #d48ab8; color: #fff; }
+.jb-track.active .jb-num, .jb-track.active .jb-tinfo small, .jb-track.active .jb-tdur { color: #ffd9a1; }
+.jb-track.active .jb-num { color: #ff9ed2; }
+#jukeboxAudio { display: none; }
+
 .watch-head { padding-right: 42px; margin-bottom: 10px; }
 
 /* 사진 갤러리 감상 */
@@ -407,6 +481,15 @@ button.danger:hover { background: #fbe4e0; }
   .field { margin-bottom: 10px; }
   .admin-card { padding: 18px 14px 16px; }
   .grid-2 { grid-template-columns: 1fr; }
+  .jukebox-chip { max-width: 170px; font-size: 11px; padding: 5px 10px; }
+  .jb-now { padding: 12px; gap: 11px; }
+  .jb-disc { width: 58px; height: 58px; font-size: 16px; }
+  #jbNowTitle { font-size: 15px; }
+  .jb-ctrl { padding: 8px 11px; font-size: 12px; }
+  .jb-ctrl.jb-play { min-width: 48px; font-size: 15px; }
+  .jb-vol { margin-left: 0; width: 100%; }
+  .jb-vol input[type="range"] { flex: 1 1 auto; width: auto; }
+  .jb-list { max-height: min(34dvh, 280px); }
 }
 @media (max-width: 480px) {
   .top-actions { gap: 3px; }
@@ -422,4 +505,5 @@ button.danger:hover { background: #fbe4e0; }
 }
 @media (prefers-reduced-motion: reduce) {
   .watch-card.complete .sign-btn, .loader { animation-duration: 2.4s; }
+  .jukebox-chip.playing .jb-eq i, .jb-disc.spinning { animation: none; }
 }
