@@ -99,15 +99,13 @@ const SPEED = 2.45;
    네 구도 사이는 둥근 곡선(주기 Catmull-Rom)으로 이어 붙여 360° 내내 부드럽게 돕니다. */
 const TAU = Math.PI * 2;
 const VIEW_RIGS = [
-  { dx: -3.05, dz: 2.50, y: 1.70, lx: 1.50, lz: -1.23, ly: 1.22 },      // 0     영상 벽
-  { dx: -3.48, dz: -0.46, y: 1.65, lx: 0.075, lz: 0.765, ly: 1.45,     // π/2   복도 정면(LED)
-    /* 세로가 긴 휴대폰에서는 복도 끝(LED)이 화면 가운데 오도록 시선을 복도 축에 맞춘다 */
-    portrait: { dx: -2.62, dz: -0.18, y: 1.66, lx: 0.85, lz: 0.12, ly: 1.45 } },
-  { dx: -1.80, dz: -2.50, y: 1.60, lx: -1.35, lz: 2.76, ly: 1.68,       // π     사진 벽
-    /* 세로가 긴 휴대폰에서는 시야가 좁아 캐릭터까지 함께 담기도록 액자 벽 바로 앞에서 본다 */
-    portrait: { dx: -0.78, dz: -2.48, y: 1.60, lx: -0.50, lz: 2.76, ly: 1.70 } },
-  { dx: 3.48, dz: 0.46, y: 1.65, lx: -0.075, lz: -0.765, ly: 1.45,     // 3π/2  뒤돌아 입구
-    portrait: { dx: 2.62, dz: 0.18, y: 1.66, lx: -0.85, lz: -0.12, ly: 1.45 } },
+  { dx: -1.60, dz: 2.55, y: 1.66, lx: 0, lz: 0, ly: 1.38 },      // 0     영상 벽 (캐릭터 정중앙)
+  { dx: -3.48, dz: 0.0,  y: 1.65, lx: 0, lz: 0, ly: 1.42,        // π/2   복도 정면(LED, 캐릭터 정중앙)
+    portrait: { dx: -2.62, dz: 0.0, y: 1.66, lx: 0, lz: 0, ly: 1.42 } },
+  { dx: 0.0,   dz: -2.55, y: 1.60, lx: 0, lz: 0, ly: 1.50,       // π     사진 벽 (캐릭터 정중앙)
+    portrait: { dx: 0.0, dz: -2.48, y: 1.60, lx: 0, lz: 0, ly: 1.52 } },
+  { dx: 3.48,  dz: 0.0,  y: 1.65, lx: 0, lz: 0, ly: 1.42,        // 3π/2  뒤돌아 입구 (캐릭터 정중앙)
+    portrait: { dx: 2.62, dz: 0.0, y: 1.66, lx: 0, lz: 0, ly: 1.42 } },
 ];
 const CAM_Z_LIMIT = [-2.55, 2.55];   // 카메라가 벽(±3.2)을 뚫지 않도록
 const LOOK_Z_LIMIT = [-2.5, 2.72];   // 시선 목표점이 벽 밖으로 나가지 않도록
@@ -2354,12 +2352,12 @@ export function createAcademyScene(container, opts = {}) {
     camPos.set(
       clamp(state.camFocus + rig.x, -HALF + 0.6, HALF - 0.6),   // 복도 끝 벽 안쪽
       rig.y + Math.sin(state.phase) * 0.012 * state.walkAmt,
-      clamp(CZ + rig.z, CAM_Z_LIMIT[0], CAM_Z_LIMIT[1]),
+      clamp(state.camZ + rig.z, CAM_Z_LIMIT[0], CAM_Z_LIMIT[1]),
     );
     camLook.set(
       state.camFocus + rig.lx,
       rig.ly,
-      clamp(CZ + rig.lz + state.camZ * 0.5, LOOK_Z_LIMIT[0], LOOK_Z_LIMIT[1]),
+      clamp(state.camZ + rig.lz, LOOK_Z_LIMIT[0], LOOK_Z_LIMIT[1]),
     );
     camera.position.copy(camPos);
     camera.lookAt(camLook);
