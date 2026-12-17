@@ -2117,7 +2117,7 @@ export function createAcademyScene(container, opts = {}) {
     const loader = new THREE.TextureLoader();
     for (const g of ['boy', 'girl']) {
       for (const v of CHAR_VIEWS) {
-        const t = loader.load(`./char_${g}_${v}.png`);
+        const t = loader.load(`./char_${g}_${v}.png?v=20261217d`);
         t.colorSpace = THREE.SRGBColorSpace;
         t.anisotropy = aniso;
         t.minFilter = THREE.LinearMipmapLinearFilter;
@@ -2127,7 +2127,7 @@ export function createAcademyScene(container, opts = {}) {
     }
   }
 
-  // 걷기 프레임 — 같은 4방향 PNG에서 발을 떼는 자세만 따로 뽑은 _w1 / _w2.
+  // 걷기 프레임 — 다리를 엇갈려 내딛고 반대쪽 팔을 흔드는 자세 _w1(왼발 앞·오른팔 앞) / _w2(오른발 앞·왼팔 앞).
   // 용량이 커서 화면에 필요한 캐릭터의 것만 게으르게 불러오고, 도착 전에는 차렷 이미지로 대신한다.
   const charWalkTextures = { boy: {}, girl: {} };
   function loadWalkFrames(gkey, view) {
@@ -2135,7 +2135,7 @@ export function createAcademyScene(container, opts = {}) {
     if (slot[view]) return slot[view];
     const loader = new THREE.TextureLoader();
     slot[view] = [1, 2].map((n) => {
-      const t = loader.load(`./char_${gkey}_${view}_w${n}.png`);
+      const t = loader.load(`./char_${gkey}_${view}_w${n}.png?v=20261217d`);
       t.colorSpace = THREE.SRGBColorSpace;
       t.anisotropy = aniso;
       t.minFilter = THREE.LinearMipmapLinearFilter;
@@ -2702,7 +2702,7 @@ export function createAcademyScene(container, opts = {}) {
 
     const speedNorm = Math.min(1, Math.hypot(state.vx, state.vz) / SPEED);
     state.walkAmt = damp(state.walkAmt, speedNorm > 0.06 ? 1 : 0, 10, dt);
-    if (speedNorm > 0.03) state.phase += dt * 9.4 * (0.55 + speedNorm * 0.55);
+    if (speedNorm > 0.03) state.phase += dt * 8.2 * (0.55 + speedNorm * 0.55);
     else state.phase += dt * 0.0;
 
     /* 가까운 포스터 감지 + 자동 열림 — 영상 벽(z=-3.2) 쪽으로 다가갔을 때만 */
@@ -2790,29 +2790,30 @@ export function createAcademyScene(container, opts = {}) {
       p.billboard.rotation.y = camAngle;
       const view = pickCharView(camAngle - state.yaw);
 
-      // 걷기 프레임: 상하 바운스와 같은 위상으로
-      //   딛는 순간(phase 0·π) = 차렷, 떼는 순간(±π/2) = _w1 / _w2
+      // 걷기 프레임: 보행 위상에 맞춰 _w1(왼발 앞·오른팔 앞) ↔ _w2(오른발 앞·왼팔 앞)를 번갈아 보여주고,
+      //   두 보폭 사이 짧은 구간만 차렷 자세(다리 모음)를 섞는다
       const spd = Math.hypot(state.vx, state.vz);
       let step = 0;
       if (spd > 0.22 && state.walkAmt > 0.25) {
         const ph = ((state.phase % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
-        if (ph >= Math.PI * 0.25 && ph < Math.PI * 0.75) step = 1;
-        else if (ph >= Math.PI * 1.25 && ph < Math.PI * 1.75) step = 2;
+        if (ph >= Math.PI * 0.13 && ph < Math.PI * 0.87) step = 1;
+        else if (ph >= Math.PI * 1.13 && ph < Math.PI * 1.87) step = 2;
       }
       setCharFrame(p, view, step);
 
-      // 보행: 경쾌한 상하 바운스 + 허리 축 좌우 스웨이 (+ 미세한 호흡)
+      // 보행: 보폭을 벌릴 때(step) 살짝 내려앉고 다리 모을 때(차렷) 살짝 솟는 바운스 + 허리 축 좌우 스웨이
       const w = state.walkAmt;
       const sinp = Math.sin(state.phase);
-      const lift = Math.abs(sinp);
-      p.bob.position.y = lift * 0.055 * w + Math.sin(elapsed * 1.8) * 0.006;
-      p.sway.rotation.z = sinp * 0.042 * w - (state.vx / SPEED) * 0.045;      // 좌우로 걸을 땐 몸을 살짝 숙임
+      const stride = Math.abs(sinp);                       // 1 = 보폭 최대(_w1/_w2), 0 = 다리 모음
+      const passing = Math.abs(Math.cos(state.phase));     // 1 = 다리 모음(차렷)
+      p.bob.position.y = (0.010 + 0.044 * passing) * w + Math.sin(elapsed * 1.8) * 0.006;
+      p.sway.rotation.z = sinp * 0.052 * w - (state.vx / SPEED) * 0.045;      // 좌우로 걸을 땐 몸을 살짝 숙임
       p.bob.rotation.z = (state.vz / SPEED) * 0.02;
-      // 바닥 그림자: 발을 딛을 때 퍼지고, 떼는 순간 작아진다
+      // 바닥 그림자: 보폭을 벌릴 때 퍼지고, 다리 모을 때 작아진다
       if (p.blob) {
-        const pulse = 1 + 0.10 * w * lift;
-        p.blob.scale.set(pulse, 1 + 0.06 * w * lift, 1);
-        p.blob.material.opacity = 1 - 0.22 * w * lift;
+        const pulse = 1 + 0.10 * w * stride;
+        p.blob.scale.set(pulse, 1 + 0.06 * w * stride, 1);
+        p.blob.material.opacity = 1 - 0.22 * w * stride;
       }
     }
 
