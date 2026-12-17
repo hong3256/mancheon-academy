@@ -868,7 +868,7 @@ export function createAcademyScene(container, opts = {}) {
     g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillStyle = '#f6eeda';
     g.font = '800 80px "Malgun Gothic","Apple SD Gothic Neo",sans-serif';
-    g.fillText('만천초 교육시청 & 갤러리', 606, 106);
+    g.fillText('만천초', 606, 106);
     g.font = '700 27px "Malgun Gothic","Apple SD Gothic Neo",sans-serif';
     g.fillStyle = '#d9c79b';
     g.fillText('M A N C H E O N   V I D E O   A C A D E M Y', 606, 186);
@@ -976,7 +976,7 @@ export function createAcademyScene(container, opts = {}) {
       g.strokeStyle = '#d9b56c'; g.lineWidth = 8; g.strokeRect(9, 9, 1382, 182);
       g.fillStyle = '#f6eeda'; g.textAlign = 'center'; g.textBaseline = 'middle';
       g.font = '800 74px "Malgun Gothic","Apple SD Gothic Neo",sans-serif';
-      g.fillText('만천초 교육시청 & 갤러리', 700, 80);
+      g.fillText('만천초', 700, 80);
       g.fillStyle = '#d9c79b';
       g.font = '700 34px "Malgun Gothic","Apple SD Gothic Neo",sans-serif';
       g.fillText('E N T R A N C E  ·  입 구', 700, 146);
