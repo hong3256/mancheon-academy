@@ -147,7 +147,7 @@ export function createAcademyScene(container, opts = {}) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#e8efe6');
 
-  const camera = new THREE.PerspectiveCamera(52, 1, 0.1, 140);
+  const camera = new THREE.PerspectiveCamera(52, 1, 0.25, 80);
 
   /* environment (반사광) */
   let envTex = null;
@@ -1432,18 +1432,18 @@ export function createAcademyScene(container, opts = {}) {
     matBoard.position.z = 0.046; grp.add(matBoard);
 
     // 포스터 면은 조명 반사·스포트라이트 눈부심에 날아가지 않도록 조명 영향 없는 MeshBasicMaterial로
-    const imgMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
+    const imgMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     const img = new THREE.Mesh(new THREE.PlaneGeometry(1.58, 0.89), imgMat);
-    img.position.set(0, 0.145, 0.06);
+    img.position.set(0, 0.145, 0.068);
     grp.add(img);
 
-    const plateMat = new THREE.MeshBasicMaterial({ toneMapped: false });
+    const plateMat = new THREE.MeshBasicMaterial({ toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     const plate = new THREE.Mesh(new THREE.PlaneGeometry(1.58, 0.285), plateMat);
-    plate.position.set(0, -0.415, 0.06);
+    plate.position.set(0, -0.415, 0.068);
     grp.add(plate);
 
-    const ribbon = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.175), new THREE.MeshBasicMaterial({ map: ribbonTex, transparent: true, toneMapped: true }));
-    ribbon.position.set(0.61, 0.61, 0.07);
+    const ribbon = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.175), new THREE.MeshBasicMaterial({ map: ribbonTex, transparent: true, toneMapped: true, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
+    ribbon.position.set(0.61, 0.61, 0.082);
     ribbon.rotation.z = -0.14;
     ribbon.visible = false;
     grp.add(ribbon);
@@ -1451,9 +1451,9 @@ export function createAcademyScene(container, opts = {}) {
     // 회람이 연결된 영상이면 액자 위쪽에 빨간 글씨로 '회람영상' 표시
     const circBadge = new THREE.Mesh(
       new THREE.PlaneGeometry(0.96, 0.24),
-      new THREE.MeshBasicMaterial({ map: circularTex, transparent: true, toneMapped: false }),
+      new THREE.MeshBasicMaterial({ map: circularTex, transparent: true, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
     );
-    circBadge.position.set(0, 0.93, 0.02);
+    circBadge.position.set(0, 0.93, 0.04);
     circBadge.visible = !!film.hasCircular;
     grp.add(circBadge);
 
@@ -1471,19 +1471,19 @@ export function createAcademyScene(container, opts = {}) {
     // 액자 바로 아래 큰 제목 명판 (벽면 부착 · 클릭하면 해당 포스터로 걸어감)
     const plaqueCanvas = makeCanvas(1600, 318);
     const plaqueTex = canvasTex(plaqueCanvas, { aniso });
-    const plaqueMat = new THREE.MeshBasicMaterial({ map: plaqueTex, toneMapped: false });
+    const plaqueMat = new THREE.MeshBasicMaterial({ map: plaqueTex, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     const plaqueBack = new THREE.Mesh(
       new THREE.BoxGeometry(2.24, 0.48, 0.035),
       new THREE.MeshStandardMaterial({ color: 0x14243f, roughness: 0.55, metalness: 0.15, envMapIntensity: 0.35 }),
     );
-    plaqueBack.position.set(0, -0.99, -0.062);
+    plaqueBack.position.set(0, -0.99, 0.0);
     plaqueBack.castShadow = false; plaqueBack.receiveShadow = false;
     grp.add(plaqueBack);
     const plaque = new THREE.Mesh(new THREE.PlaneGeometry(2.16, 0.43), plaqueMat);
-    plaque.position.set(0, -0.99, -0.04);
+    plaque.position.set(0, -0.99, 0.025);
     grp.add(plaque);
     const plaqueHit = new THREE.Mesh(new THREE.PlaneGeometry(2.28, 0.52), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
-    plaqueHit.position.set(0, -0.99, -0.02);
+    plaqueHit.position.set(0, -0.99, 0.04);
     plaqueHit.userData.film = film.id;
     grp.add(plaqueHit);
 
@@ -1834,9 +1834,9 @@ export function createAcademyScene(container, opts = {}) {
     const matBoard = new THREE.Mesh(new THREE.BoxGeometry(1.40, 1.04, 0.02), matMat);
     matBoard.position.z = 0.082; grp.add(matBoard);
 
-    const imgMat = new THREE.MeshBasicMaterial({ toneMapped: false, color: 0xffffff });
+    const imgMat = new THREE.MeshBasicMaterial({ toneMapped: false, color: 0xffffff, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     const img = new THREE.Mesh(new THREE.PlaneGeometry(1.26, 0.945), imgMat);
-    img.position.z = 0.094;
+    img.position.z = 0.104;
     img.scale.set(1, 1, 1);
     img.userData.fit = true;
     grp.add(img);
