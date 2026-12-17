@@ -42,6 +42,9 @@ Three.js(`three@0.160.0`) 기반 **진짜 3D(WebGL) 가상 교육원 복도**를
   - Apps Script URL이 연결되어 있으면 드라이브 `mancheonedu` 폴더에 업로드되어 모든 교직원 화면에 표시됩니다.
   - 연결되지 않았으면 **현재 기기(브라우저 IndexedDB)에만 저장**되며, 관리자 화면에 그 상태를 그대로 표시합니다.
 - **전시 중인 영상** 목록의 각 항목에서도 `연결할 회람` 을 바꿀 수 있습니다. (드롭다운 옵션: `연결 안 함 (단순 시청)` + 진행 중인 회람)
+- **▶️ 유튜브 영상 추가 (v1.3.0)**: `제목` + `유튜브 주소`(+분류·연결할 회람)만 넣으면 복도 액자에 걸립니다. `youtube.com/watch?v=`, `youtu.be/`, `youtube.com/shorts/`, `youtube.com/embed/`, `m.youtube.com` 등에서 11자리 영상 ID를 뽑고, 액자 썬네일은 `https://i.ytimg.com/vi/<id>/hqdefault.jpg`(못 받아 오면 캔버스 기본 포스터)를 씁니다. Apps Script 가 `mancheonedu` 폴더에 메타 JSON(`kind:'youtube'`) 파일을 만들어 모든 교직원 화면에 똑같이 보입니다.
+- **🎵 주크박스 음악 관리 (v1.3.0)**: 곡 제목·가수·음악 파일(3.5MB 이하)로 `hongpage_music` 폴더에 올리고, 목록에서 `🗑️ 삭제`(드라이브 휴지통)할 수 있습니다. `🔄 목록 새로고침`으로 서버 목록을 다시 읽습니다.
+- **🎬 시청 기록 관리**: 영상 모달의 `🔄 시청 초기화`, 상단 `🔄 시청 초기화`, 관리자 `🔄 전체 시청 기록 초기화` 로 이 브라우저의 시청 완료 기록을 지워 처음부터 다시 볼 수 있습니다(3D 액자의 ✓ 리본·상단 배지·포스터 칩도 즉시 되돌아갑니다).
 - `✍️ 만천초 회람서명 바로가기` 링크를 제공합니다.
 
 ## Apps Script (`apps-script/Code.gs`) 배포
@@ -53,19 +56,21 @@ Three.js(`three@0.160.0`) 기반 **진짜 3D(WebGL) 가상 교육원 복도**를
 2. (권장) 프로젝트 설정 → 스크립트 속성: `ADMIN_PIN = 0629` (없으면 기본값 `0629`), 기본 폴더 ID는 코드의 `FOLDER_ID = '1FWaaYzI4hnHStMMnjDdHkP-5ZtaELm6k'` 입니다. ID로 열지 못하면 이름 `mancheonedu` → `macheonedu` 순서로 찾고, 없으면 `mancheonedu` 폴더를 만듭니다.
 3. 배포 → 새 배포 → 유형 `웹 앱` / 다음 사용자로 실행 `나` / 액세스 권한 `모든 사용자` → 나온 `/exec` 주소를
    `🔐 관리자 → Google Drive 연동 → Apps Script URL` 에 저장합니다. (또는 `app.js`의 `SCRIPT_URL` 상수에 넣습니다.)
-4. 지원 동작 (v1.2.0)
-   - `GET ?action=ping` → `{ ok: true, version: "1.2.0", folder: {...} }`
-   - `GET ?action=list` → 폴더 안 모든 동영상 파일 목록(각 항목에 `campaignId` 포함) + `photos: [...]` 사진 목록(각 항목에 `driveFileId`·`url` 썸네일). 아직 공개가 아니면 `ANYONE_WITH_LINK / VIEW` 로 자동 공유 설정.
-   - `POST { action:'adminCheck', pin }`, `{ action:'adminUpload', pin, ..., campaignId }` (폴더에 직접 업로드 + 설명에 `{ campaignId }` JSON 저장), `{ action:'adminUploadPhoto', pin, title, fileName, mimeType, imageBase64 }` (사진 업로드 → `photos` 목록), `{ action:'adminSetCampaign', pin, id, campaignId }` (기존 영상의 회람 연결 변경), `{ action:'adminDelete', pin, id }` (영상·사진 모두 휴지통으로 이동)
+4. 지원 동작 (v1.3.0)
+   - `GET ?action=ping` → `{ ok: true, version: "1.3.0", folder: {...}, audioFolder: {...} }`
+   - `GET ?action=list` → 폴더 안 모든 동영상 파일 목록(각 항목에 `campaignId` 포함) + `photos: [...]` 사진 목록 + `audios: [...]` 주크박스 음악 목록(`id`·`title`·`artist`·`size`·`playable`). 유튜브 메타 파일(`kind:'youtube'`)도 영상으로 함께 내려옵니다.
+   - `GET ?action=media&id=<파일id>[&callback=<jsonp>]` → `{ ok:true, data:{ id, name, mimeType, size, base64 } }` — `hongpage_music` 폴더의 3.5MB 이하 오디오를 base64 로 중계(JSONP 지원).
+   - `POST { action:'adminCheck', pin }`, `{ action:'adminUpload', pin, ..., campaignId }` (폴더에 직접 업로드 + 설명에 `{ campaignId }` JSON 저장), `{ action:'adminUploadPhoto', pin, title, fileName, mimeType, imageBase64 }` (사진 업로드 → `photos` 목록), `{ action:'adminUploadAudio', pin, title, artist, fileName, mimeType, audioBase64 }` (음악 업로드 → `audios` 목록), `{ action:'adminAddYoutube', pin, title, youtubeUrl, youtubeId, category, campaignId }` (유튜브 메타 JSON 파일 생성 → `videos` 목록), `{ action:'adminSetCampaign', pin, id, campaignId }`, `{ action:'adminDelete', pin, id }` (영상·사진·음악·유튜브 모두 휴지통으로 이동)
 
-> 이미 배포한 Apps Script가 있으면 `Code.gs`(v1.2.0)를 붙여 넣고 **[배포 → 배포 관리 → 편집(연필) → 버전: 새 버전 → 배포]** 로 올리면 `/exec` 주소는 그대로이고 `campaignId`·`photos` 가 목록에 내려옵니다.
+> 이미 배포한 Apps Script가 있으면 `Code.gs`(v1.3.0)를 붙여 넣고 **[배포 → 배포 관리 → 편집(연필) → 버전: 새 버전 → 배포]** 로 올리면 `/exec` 주소는 그대로이고 `audios`·`action=media`·`adminUploadAudio`·`adminAddYoutube` 가 켜집니다. 배포 전에도 기존 주크박스 12곡은 hongpage 서버 경유로 그대로 재생됩니다.
 
 ## 3D 복도 구성
 
-- **복도 끝 대형 신조어 LED 전광판 (`+X` 끝 벽 가운데, 눈높이)** — 창문을 없앤 깔끔한 벽면에 **4.8m × 1.35m** 크기의 검은 알루미늄 베젤 전광판을 달고, 베젤 위에 **`신조어 LED` 간판**을 붙였습니다. 화면은 `1536×432` 해상도(도트 4px, 384×108 고밀도 도트 매트릭스)로 요즘 신조어를 큰 글씨로, 그 뜻을 아래 두 줄에 접어 함께 오른쪽 → 왼쪽으로 흘려보냅니다(항목마다 주황·연두·노랑). 멀리서도 또렷하게 읽히도록 단어와 뜻이 한 덩어리로 움직입니다(`scene3d.js`). 목록은 저장소 루트의 `slang.json`을 `fetch('./slang.json?t=…')`로 읽어 오며, 파일만 바꿔 푸시하면 코드 수정 없이 다음 접속(또는 앱을 켜 둔 채 최대 30분 뒤)부터 새 목록이 흐릅니다. `slang.json`을 못 불러올 때만 `scene3d.js`의 내장 기본 목록(`SLANG_FALLBACK`)을 씁니다. 전광판(베젤·화면·간판 어디든)을 누르면 지금 흐르는 신조어 목록과 뜻을 한눈에 보는 창(`#slangView`)이 열립니다.
+- **복도 끝 대형 신조어 LED 전광판 (`+X` 끝 벽 가운데, 눈높이)** — 창문을 없앤 깔끔한 벽면에 **4.8m × 1.35m** 크기의 검은 알루미늄 베젤 전광판을 달고, 베젤 위에 **`신조어 LED` 간판**(왼쪽에 학교 교표)을 붙였습니다. 화면은 `1536×432` 해상도에 도트 격자·스캔라인 마스크 없이 글씨만 매끄럽게 흘려보냅니다(예전의 검은 가로·세로 줄 제거). 멀리서도 또렷하게 읽히도록 단어와 뜻이 한 덩어리로 움직입니다(`scene3d.js`). 목록은 저장소 루트의 `slang.json`을 `fetch('./slang.json?t=…')`로 읽어 오며, 파일만 바꿔 푸시하면 코드 수정 없이 다음 접속(또는 앱을 켜 둔 채 최대 30분 뒤)부터 새 목록이 흐릅니다. `slang.json`을 못 불러올 때만 `scene3d.js`의 내장 기본 목록(`SLANG_FALLBACK`)을 씁니다. 전광판(베젤·화면·간판 어디든)을 누르면 지금 흐르는 신조어 목록과 뜻을 한눈에 보는 창(`#slangView`)이 열립니다.
   - `slang.json` 형식: `{ "updatedAt": "YYYY-MM-DD", "items": [{ "word": "럭키비키", "meaning": "무슨 일이든 좋게 생각하는 초긍정 마인드" }, …] }` (word·meaning 모두 있는 항목만 쓰이며 최대 60개, 15개 안팎이 한 바퀴 돌기에 적당합니다)
 
-- **교육영상 벽(`-Z`)** — 액자 포스터. 가까이 가면 영상이 열리고 회람서명으로 이어집니다.
+- **교육영상 벽(`-Z`)** — 액자 포스터. 가까이 가면 영상이 열리고 회람서명으로 이어집니다. 8편까지는 큰 액자를 넓게 1줄로 걸고, 9편부터는 액자·명판을 줄여 위아래 **2·3·4단**으로 겹치지 않게 늘어놓습니다(한 줄 12열까지, 48편까지 전시). 다단에서도 액자 클릭·근접 안내·빨간 `회람영상` 배지·스포트라이트가 그 행 높이에 맞춰 동작합니다.
+- **만천초 교표** — `assets/mancheon-logo.png`(바깥 흰 여백만 투명 처리, 안쪽 파랑·연두·`만천` 글자 원본 유지)를 상단 제목·입장 카드·파비콘에 쓰고, 3D 복도에서는 복도 끝 `신조어 LED` 간판 왼쪽과 입구 벽면 현판 왼쪽에 엠블럼으로 그려 넣었습니다.
 - **반대편 사진 갤러리 벽(`+Z`, `z ≈ 3.1`)** — 교육영상 벽과 마주 보는 벽에 나무 액자 + 금색 테 + 마트지로 사진을 걸고, 액자마다 작은 황동 화상 조명과 제목 명판을 달았습니다. 액자 뒤에는 창문 사이로 이어지는 은은한 갤러리 밴드(금장 테)를 둘렀습니다. 기본 4점(만천초 사계절: 봄 벚꽃 교정 / 여름 푸른 운동장 / 가을 단풍 숲길 / 겨울 눈 내린 교정)은 `scene3d.js`의 Canvas 2D 그림이고, 관리자에서 올린 사진이 이어 붙으며, 장수 제한 없이 12점까지는 한 줄, 13점부터는 위·아래 2단, 25점부터는 3단으로 이어 걸립니다(가로 자리가 모자라면 열을 늘리고, 더 많으면 단을 더합니다). 사진은 원본 비율을 지켜 액자 안에 맞춰지고, 액자를 클릭하면 큰 사진 감상 창이 열립니다(회람서명 연결 없음).
 - **시점 회전(360°)** — 화면을 좌우로 끌거나(마우스 드래그·터치 스와이프), `Q`/`E` 키, 오른쪽 아래 `⟲` `🖼️ 사진 갤러리` `⟳` 버튼으로 카메라가 캐릭터 둘레를 부드럽게 돌아 반대편 사진 액자 벽을 정면으로 봅니다. 기본 시작 화면은 기존과 같은 구도(영상 벽 + 오른쪽 갤러리)이며, 캐릭터도 시점에 맞춰 사진 벽 쪽으로 몸을 틀어 감상하는 자세가 됩니다. 사진 벽을 볼 때는 다가간 포스터가 저절로 열리지 않습니다.
 - **캐릭터 걷기** — `char_{boy,girl}_{front,back,left,right}.png`(차렷) + `_w1`/`_w2`(발을 떼는 자세). 걷는 동안 상하 바운스와 같은 위상으로 `w1 → 차렷 → w2 → 차렷` 프레임이 바뀝니다.
@@ -73,13 +78,17 @@ Three.js(`three@0.160.0`) 기반 **진짜 3D(WebGL) 가상 교육원 복도**를
 
 > 참고: 사용자가 채팅으로 말한 `macheonedu` 는 오타이고 실제 폴더 이름은 `mancheonedu` 입니다. 코드는 두 이름 모두 대비합니다.
 
-## 🎵 주크박스 (Google Drive `hongpage_music` 12곡)
+## 🎵 주크박스 (Google Drive `hongpage_music`)
 
 - 입구 쪽 갤러리 벽(`-Z`, x ≈ -14.55, z ≈ -2.74) 빈 자리에 **클래식 아치형 3D 주크박스**를 세웠습니다. 우드 바디 · 네온 아치 테두리(핑크/골드) · 스피커 그릴 · 유리창 안 레코드판/톤암/떠다니는 음표 · 하단 명판 `🎵 JUKEBOX`.
 - **3D 주크박스를 클릭(터치)** 하거나 상단 HUD의 **`🎵 주크박스` 칩**(재생 중에는 곡 제목과 이퀄라이저로 표시)을 누르면 주크박스 모달이 열립니다.
 - 모달: 12곡 트랙 목록, 재생/일시정지, 이전곡/다음곡, 셔플, 연속 재생(기본 켜짐), 볼륨 조절, 진행 막대(클릭 이동). 재생 상태·볼륨·셔플·연속 재생은 `localStorage`(`mancheon-academy-jukebox-v1`)에 기억됩니다. 모달을 닫아도 음악은 계속 재생되며, **교육영상 모달이 열리면 주크박스 음악은 자동으로 일시정지**됩니다(소리 겹침 방지).
 - 음악이 재생 중이면 3D 주크박스의 네온 아치가 리듬처럼 반짝이고 레코드판이 돌며 음표가 떠오릅니다. **야간 스포트라이트 모드(`💡 조명 끄기`)** 에서는 주크박스 전용 불빛·네온 번짐이 더 도드라집니다.
-- 재생 경로: 구글 드라이브 내려받기 주소는 다른 사이트(GitHub Pages)의 `<audio>`에서 브라우저가 막기 때문에(`cross-origin-resource-policy: same-site`), hongpage 서버(`Code.gs`)의 `action=media` JSONP 중계로 `hongpage_music` 폴더의 3MB 이하 MP3를 base64로 받아 blob URL로 재생합니다. 최근 4곡은 메모리에 캐시하고, 연속 재생이 켜져 있으면 다음 곡을 미리 받아 둡니다.
+- 재생 경로: 구글 드라이브 내려받기 주소는 다른 사이트(GitHub Pages)의 `<audio>`에서 브라우저가 막기 때문에(`cross-origin-resource-policy: same-site`), 서버의 `action=media` JSONP 중계로 `hongpage_music` 폴더의 3.5MB 이하 오디오를 base64로 받아 blob URL로 재생합니다. 최근 4곡은 메모리에 캐시하고, 연속 재생이 켜져 있으면 다음 곡을 미리 받아 둡니다.
+  - Apps Script(`Code.gs` v1.3.0)가 배포되기 전에는 **hongpage 서버**(`HONG_MUSIC_SERVER`)로, 배포되면 **SCRIPT_URL** 로 `action=media` 를 요청합니다(기존 12곡 재생은 배포 전에도 그대로 유지).
+- **곡 추가·삭제 (v1.3.0)**: 관리자 `🎵 주크박스 음악 관리` 에서 제목·가수의 3.5MB 이하 음악을 `hongpage_music` 폴더로 올리고, 목록의 `🗑️ 삭제` 로 드라이브 휴지통으로 보냅니다(삭제 즉시 주크박스 목록 갱신).
+- **🔄 목록 새로고침**: 주크박스 모달의 버튼이 서버 `?action=list` 에서 최신 곡 목록을 다시 받아 옵니다. 지금 재생 중인 곡이 목록에 남아 있으면 그대로 이어지고, 목록에서 사라진 곡일 때만 안전하게 멈춥니다. 관리자 패널의 `🔄 목록 새로고침` 과 같은 목록을 씁니다.
+- 곡 목록은 서버 `audios` 가 내려오면 그 목록을(기본 12곡은 파일 ID로 제목·가수·길이를 합쳐서) 쓰고, 오디오 목록이 없으면 내장 기본 12곡을 그대로 씁니다.
 
 ### 수록곡 (hongpage_music 폴더, Google Drive 파일 ID)
 
@@ -108,8 +117,9 @@ python3 -m http.server 8000 --bind 127.0.0.1   # 이 폴더에서 실행 후 htt
 
 ## 파일 구성
 
-- `index.html` · `style.css` · `app.js` — UI, 영상 시청/진행률, 관리자, Drive 연동, 🎵 주크박스 모달·재생
-- `scene3d.js` — Three.js 3D 복도(원목 마루·LED 매입등·스포트라이트·웨인스코팅·창문·화분·벤치·러너)·3D 아바타·입구 유리문·복도 끝 대형 신조어 LED 전광판·입구 쪽 아치형 주크박스
+- `index.html` · `style.css` · `app.js` — UI, 영상 시청/진행률, 관리자, Drive 연동, 🎵 주크박스 모달·재생·목록 새로고침, 시청 기록 초기화
+- `scene3d.js` — Three.js 3D 복도(원목 마루·LED 매입등·스포트라이트·웨인스코팅·창문·화분·벤치·러너)·3D 아바타·입구 유리문·복도 끝 대형 신조어 LED 전광판·입구 쪽 아치형 주크박스·영상 액자 다단 배치
+- `assets/mancheon-logo.png` — 만천초 교표(바깥 흰 여백 투명), `assets/mancheon-logo-favicon.png` — 파비콘용
 - `slang.json` — LED 전광판에 흐르는 요즘 신조어 목록(매일 갱신 가능)
 - `winter.*` `committee.*` `budget.*` `logo.png` — 교육영상 3편과 포스터 썸네일·로고 (`winter.jpg`·`committee.jpg` 는 영상에서 뽑은 1280×720 고해상 포스터)
 - `char_boy_front/back/left/right.png` · `char_girl_front/back/left/right.png` — 3D 아바타용 4방향 캐릭터(흰 배경 제거·512×1260 투명 PNG)

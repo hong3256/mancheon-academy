@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>만천초 교육시청 & 갤러리</title>
 <meta name="description" content="만천초 교육시청 & 갤러리 — 3D 가상 복도를 걸으며 교육영상을 시청하고 반대편 사진 갤러리도 감상할 수 있는 공간">
-<link rel="icon" href="./logo.png">
-<link rel="stylesheet" href="./style.css?v=20261216u">
+<link rel="icon" href="./assets/mancheon-logo-favicon.png">
+<link rel="stylesheet" href="./style.css?v=20261217c">
 <script type="importmap">
 {
   "imports": {
@@ -20,7 +20,7 @@
 <div id="app">
   <header class="topbar">
     <div class="brand">
-      <img src="./logo.png" alt="만천초 로고">
+      <img src="./assets/mancheon-logo.png" alt="만천초 교표">
       <div class="brand-text">
         <strong>만천초 교육시청 &amp; 갤러리</strong>
         <span>MANCHEON VIDEO &amp; GALLERY</span>
@@ -46,6 +46,7 @@
 
     <div class="hud">
       <span id="badge" class="pill pill-dark">3편 중 0편 시청</span>
+      <button type="button" id="resetWatchedBtn" class="pill pill-glass reset-watch" title="이 브라우저에 저장된 시청 완료 기록을 모두 지웁니다" aria-label="시청 기록 초기화">🔄 시청 초기화</button>
       <span class="pill pill-glass desktop-only">교육동 1층 · 영상 갤러리</span>
       <button type="button" id="jukeboxChip" class="pill jukebox-chip" aria-label="주크박스 열기" title="3D 복도 입구의 주크박스를 눌러도 열려요">
         <span class="jb-eq" aria-hidden="true"><i></i><i></i><i></i></span>
@@ -85,7 +86,7 @@
 <div id="entryOverlay" class="entry-overlay" role="dialog" aria-modal="true" aria-labelledby="entryTitle" hidden>
   <form id="entryForm" class="entry-card" novalidate>
     <div class="entry-emblem">
-      <img src="./logo.png" alt="">
+      <img src="./assets/mancheon-logo.png" alt="만천초 교표">
       <div>
         <span class="eyebrow">MANCHEON VIDEO &amp; GALLERY</span>
         <h1 id="entryTitle">만천초 교육시청 &amp; 갤러리</h1>
@@ -170,8 +171,7 @@
         <div class="jb-times"><span id="jbCur">0:00</span><span id="jbDur">0:00</span></div>
       </div>
     </div>
-    <div class="jb-controls" role="group" aria-label="주크박스 조작">
-      <button type="button" id="jbPrev" class="jb-ctrl" aria-label="이전 곡" title="이전 곡">⏮</button>
+    <div class="jb-controls" role="group" aria-label="주크박스 조작">      <button type="button" id="jbPrev" class="jb-ctrl" aria-label="이전 곡" title="이전 곡">⏮</button>
       <button type="button" id="jbPlay" class="jb-ctrl jb-play" aria-label="재생" title="재생 / 일시정지">▶</button>
       <button type="button" id="jbNext" class="jb-ctrl" aria-label="다음 곡" title="다음 곡">⏭</button>
       <button type="button" id="jbShuffle" class="jb-ctrl jb-tog" aria-pressed="false" title="셔플 — 무작위 순서로 재생">🔀 셔플</button>
@@ -179,6 +179,10 @@
       <label class="jb-vol" title="볼륨"><span aria-hidden="true">🔊</span><input id="jbVolume" type="range" min="0" max="100" step="1" value="60" aria-label="볼륨"></label>
     </div>
     <p id="jbStatus" class="jb-status" role="status">곡을 누르면 바로 재생돼요. Google Drive 음악은 처음 불러올 때 몇 초 걸려요.</p>
+    <div class="jb-tools">
+      <button type="button" id="jbReload" class="jb-ctrl jb-reload" title="서버에서 최신 음악 목록을 다시 불러옵니다">🔄 목록 새로고침</button>
+      <span id="jbReloadNote" class="jb-reload-note" role="status"></span>
+    </div>
     <ol id="jbList" class="jb-list"></ol>
     <audio id="jukeboxAudio" preload="none"></audio>
   </div>
@@ -202,6 +206,7 @@
     <div class="watch-progress" aria-hidden="true"><div id="progressFill"></div></div>
     <p id="watchStatus" role="status"></p>
     <div class="watch-actions">
+      <button class="watch-reset" id="watchReset" type="button" hidden>🔄 시청 초기화</button>
       <button class="primary sign-btn" id="watchSign" type="button" hidden>✍️ 만천초 회람서명 하러 가기</button>
     </div>
   </div>
@@ -258,6 +263,27 @@
         <div class="tools"><button type="submit" class="primary" id="submitMedia">포스터 등록</button></div>
       </form>
 
+      <form id="ytForm" novalidate>
+        <h3>▶️ 유튜브 영상 추가</h3>
+        <p class="muted small">유튜브 주소만 넣으면 복도 액자에 걸립니다. 영상은 유튜브에서 바로 재생되고, 썬네일은 유튜브 이미지를 씁니다.</p>
+        <div class="grid-2">
+          <label class="field">영상 제목
+            <input id="ytTitle" type="text" maxlength="42" autocomplete="off" placeholder="예: 2026 안전보건 교육">
+          </label>
+          <label class="field">분류
+            <input id="ytCategory" type="text" maxlength="12" autocomplete="off" placeholder="예: 안전보건" value="유튜브">
+          </label>
+        </div>
+        <label class="field">유튜브 주소
+          <input id="ytUrl" type="url" inputmode="url" autocomplete="off" placeholder="https://www.youtube.com/watch?v=... (youtu.be · shorts · embed 도 가능)">
+        </label>
+        <label class="field">연결할 회람
+          <select id="ytCampaign" class="select-input" aria-label="유튜브 영상에 연결할 회람"></select>
+        </label>
+        <p id="ytStatus" class="upload-status" role="status"></p>
+        <div class="tools"><button type="submit" class="primary" id="ytAddBtn">유튜브 영상 등록</button></div>
+      </form>
+
       <form id="photoForm" novalidate>
         <h3>🖼️ 사진 갤러리 추가</h3>
         <p class="muted small">복도 반대편 벽에 사진 액자로 걸립니다. 액자를 누르면 크게 볼 수 있어요.</p>
@@ -274,6 +300,32 @@
         <ul id="adminPhotoList" class="admin-list"></ul>
       </form>
 
+      <form id="audioForm" novalidate>
+        <h3>🎵 주크박스 음악 관리</h3>
+        <p class="muted small">복도 주크박스에 곡을 추가하거나 지웁니다. Google Drive <b>hongpage_music</b> 폴더에 올라가고 모든 교직원 화면에 함께 보여요. 재생은 3.5MB 이하 파일만 됩니다.</p>
+        <div class="grid-2">
+          <label class="field">곡 제목
+            <input id="audioTitle" type="text" maxlength="60" autocomplete="off" placeholder="예: 고요한 밤 (크리스마스)">
+          </label>
+          <label class="field">가수 <em>(선택)</em>
+            <input id="audioArtist" type="text" maxlength="40" autocomplete="off" placeholder="예: aespa">
+          </label>
+        </div>
+        <label class="field">음악 파일 (MP3 · M4A · WAV, 3.5MB 이하)
+          <input id="audioFile" type="file" accept="audio/*">
+        </label>
+        <p id="audioServerState" class="muted small" role="status">곡 목록을 확인하고 있어요…</p>
+        <p id="audioStatus" class="upload-status" role="status"></p>
+        <div class="tools"><button type="submit" class="primary" id="audioAddBtn">음악 업로드</button><button type="button" id="audioReload">🔄 목록 새로고침</button></div>
+        <ul id="adminAudioList" class="admin-list"></ul>
+      </form>
+
+      <section class="watch-manage">
+        <h3>🎬 시청 기록 관리</h3>
+        <p class="muted small" id="adminWatchState">이 브라우저에 저장된 시청 완료 기록입니다.</p>
+        <div class="tools"><button type="button" id="adminResetWatched">🔄 전체 시청 기록 초기화</button></div>
+      </section>
+
       <div class="tools"><button type="button" id="reloadCampaigns">회람 목록 새로고침</button></div>
 
       <h3>전시 중인 영상</h3>
@@ -288,6 +340,6 @@
 </dialog>
 
 <noscript><div class="noscript">JavaScript를 켜야 3D 영상 교육원을 이용할 수 있습니다.</div></noscript>
-<script type="module" src="./app.js?v=20261216u"></script>
+<script type="module" src="./app.js?v=20261217c"></script>
 </body>
 </html>

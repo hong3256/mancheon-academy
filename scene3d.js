@@ -86,6 +86,17 @@ const NEAR_DIST = 1.3;
 const NEAR_Z = -0.8;          // 영상 벽(z=-3.2) 쪽으로 이만큼 다가가야 포스터 근접으로 본다
 const POSTER_STAND_Z = -1.55; // 포스터를 누르고 걸어갈 때 서는 자리
 const POSTER_Y = 1.8;
+/* ── 영상 액자 다단 배치 ──
+   3편까지는 지금처럼 큰 액자를 넓게 1줄로, 편수가 늘면 액자·명판을 줄이며
+   위아래 2단·3단·4단으로 늘어놓는다(사진 갤러리 다단 배치와 같은 방식).
+   액자 한 세트(회람 배지 위 ~ 명판 아래)의 높이는 2.28 이고, 1줄일 때 중심은 POSTER_Y. */
+const POSTER_UNIT_TOP = 1.05;     // 액자 중심 → 회람 배지 위
+const POSTER_UNIT_BOTTOM = -1.23; // 액자 중심 → 명판 아래
+const POSTER_UNIT_H = POSTER_UNIT_TOP - POSTER_UNIT_BOTTOM;
+const POSTER_ROW_TOP = 3.40;      // 천장(3.5) 아래 여유
+const POSTER_ROW_BOTTOM = 0.55;   // 바닥 위 여유
+const POSTER_SPAN_MULTI = 18;     // 다단일 때 가로로 펼치는 전체 폭 (입구 현판과 겹치지 않게)
+const POSTER_SINGLE_MAX = 8;      // 1줄에 이만큼까지는 큰 액자 그대로
 const SPEED = 2.45;
 
 /* ── 360° 시점 궤도 ──
@@ -494,6 +505,19 @@ export function createAcademyScene(container, opts = {}) {
      베젤 위에는 '신조어 LED' 간판을 붙였습니다.
      요즘 신조어를 큰 글씨로, 그 뜻을 아래 줄에 두고 오른쪽 → 왼쪽으로 흘려보냅니다.
      목록은 slang.json 에서 읽어 오며(매일 갱신 가능), 실패 시에만 SLANG_FALLBACK 사용. */
+  /* ── 만천초 교표 (assets/mancheon-logo.png) ──
+     웹 화면의 교표와 같은 그림을 3D 복도의 LED 간판과 입구 현판 위에 엠블럼으로 그려 넣는다. */
+  const SCHOOL_LOGO_SRC = './assets/mancheon-logo.png';
+  const schoolLogo = new Image();
+  let schoolLogoReady = false;
+  const logoRedraw = [];
+  schoolLogo.onload = () => {
+    schoolLogoReady = true;
+    for (const fn of logoRedraw) { try { fn(); } catch (e) { /* 무시 */ } }
+  };
+  schoolLogo.onerror = () => { /* 교표를 못 읽으면 기존 간판 모습 그대로 */ };
+  schoolLogo.src = SCHOOL_LOGO_SRC;
+
   const LED_W = 4.8, LED_H = 1.35;                 // 화면 크기(m) — 캔버스 1536×432와 같은 3.556:1 비율
   const LED_CW = 1536, LED_CH = 432;               // 해상도(px) — 복도 반대편 끝에서도 또렷하게 읽히도록 고밀도
   const LED_CELL = 4;                              // LED 도트 하나 = 4×4 px (= 384×108 도트 매트릭스)
@@ -507,30 +531,13 @@ export function createAcademyScene(container, opts = {}) {
     { word: '#b6ff4d', meaning: '#dcffa8' },       // 연두
     { word: '#ffe14d', meaning: '#fff1a6' },       // 노랑
   ];
-  const LED_FONT_WORD = '800 46px "Pretendard","Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo",sans-serif';
-  const LED_FONT_MEAN = '700 24px "Pretendard","Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo",sans-serif';
+  const LED_FONT_WORD = '800 46px "Pretendard","Noto Sans KR","Noto Sans CJK KR","Malgun Gothic","Apple SD Gothic Neo",sans-serif';
+  const LED_FONT_MEAN = '700 24px "Pretendard","Noto Sans KR","Noto Sans CJK KR","Malgun Gothic","Apple SD Gothic Neo",sans-serif';
 
   const ledCanvas = makeCanvas(LED_CW, LED_CH);
   const ledCtx = ledCanvas.getContext('2d');
-  const ledSmall = makeCanvas(LED_COLS, LED_ROWS);   // 도트 해상도(384×108)에 글자를 그린 뒤 4배 확대
+  const ledSmall = makeCanvas(LED_COLS, LED_ROWS);   // 글자 폭 재는 용도(도트 해상도)
   const ledSmallCtx = ledSmall.getContext('2d');
-  const ledMask = makeCanvas(LED_CW, LED_CH);        // 도트 사이 검은 간격 마스크
-  {
-    const g = ledMask.getContext('2d');
-    g.clearRect(0, 0, LED_CW, LED_CH);
-    g.fillStyle = 'rgba(0,0,0,0.86)';
-    for (let x = LED_CELL - 1; x < LED_CW; x += LED_CELL) g.fillRect(x, 0, 1, LED_CH);
-    for (let y = LED_CELL - 1; y < LED_CH; y += LED_CELL) g.fillRect(0, y, LED_CW, 1);
-    // 도트 모서리를 살짝 깎아 동그란 LED 알갱이처럼 보이게
-    g.fillStyle = 'rgba(0,0,0,0.6)';
-    for (let cy = 0; cy < LED_ROWS; cy++) {
-      for (let cx = 0; cx < LED_COLS; cx++) {
-        const px = cx * LED_CELL, py = cy * LED_CELL;
-        g.fillRect(px, py, 1, 1); g.fillRect(px + LED_CELL - 1, py, 1, 1);
-        g.fillRect(px, py + LED_CELL - 1, 1, 1); g.fillRect(px + LED_CELL - 1, py + LED_CELL - 1, 1, 1);
-      }
-    }
-  }
 
   const ledTex = new THREE.CanvasTexture(ledCanvas);
   ledTex.colorSpace = THREE.SRGBColorSpace;
@@ -563,25 +570,30 @@ export function createAcademyScene(container, opts = {}) {
   ledScreen.position.x = -0.081;
   ledGroup.add(ledScreen);
 
-  /* 베젤 위 '신조어 LED' 간판 — 멀리서도 읽히도록 크고 선명하게 */
+  /* 베젤 위 '신조어 LED' 간판 — 멀리서도 읽히도록 크고 선명하게 (왼쪽에 학교 교표) */
   const ledSignCanvas = makeCanvas(1024, 150);
-  {
+  let ledSignTex = null;
+  function drawLedSign() {
     const g = ledSignCanvas.getContext('2d');
     const grd = g.createLinearGradient(0, 0, 0, 150);
     grd.addColorStop(0, '#1b222b'); grd.addColorStop(0.55, '#11161d'); grd.addColorStop(1, '#080b0f');
     g.fillStyle = grd; g.fillRect(0, 0, 1024, 150);
     g.strokeStyle = 'rgba(217,181,108,.6)'; g.lineWidth = 4; g.strokeRect(7, 7, 1010, 136);
+    if (schoolLogoReady) g.drawImage(schoolLogo, 24, 16, 118, 118);
     g.textAlign = 'center'; g.textBaseline = 'middle';
     g.fillStyle = '#d9b56c';
     g.font = '700 28px "Malgun Gothic","Apple SD Gothic Neo",sans-serif';
-    g.fillText('◆', 92, 80); g.fillText('◆', 932, 80);
-    g.font = '800 84px "Pretendard","Noto Sans KR","Malgun Gothic","Apple SD Gothic Neo",sans-serif';
+    g.fillText('◆', 196, 80); g.fillText('◆', 934, 80);
+    g.font = '800 84px "Pretendard","Noto Sans KR","Noto Sans CJK KR","Malgun Gothic","Apple SD Gothic Neo",sans-serif';
     g.shadowColor = 'rgba(255,198,96,.9)'; g.shadowBlur = 24;
     g.fillStyle = '#fff7e6';
-    g.fillText('신조어 LED', 512, 80);
+    g.fillText('신조어 LED', 564, 80);
     g.shadowBlur = 0;
+    if (ledSignTex) ledSignTex.needsUpdate = true;
   }
-  const ledSignTex = canvasTex(ledSignCanvas, { aniso });
+  drawLedSign();
+  logoRedraw.push(drawLedSign);
+  ledSignTex = canvasTex(ledSignCanvas, { aniso });
   const matLedSign = new THREE.MeshStandardMaterial({
     map: ledSignTex, emissive: 0xffffff, emissiveMap: ledSignTex, emissiveIntensity: 0.55,
     roughness: 0.42, metalness: 0.28,
@@ -673,7 +685,10 @@ export function createAcademyScene(container, opts = {}) {
 
   function drawLedFrame() {
     const W = LED_COLS, H = LED_ROWS;
-    const g = ledSmallCtx;
+    /* 도트 격자·스캔라인 마스크 없이, 4배 해상도에 글씨만 부드럽게 그린다 */
+    const g = ledCtx;
+    g.setTransform(LED_CELL, 0, 0, LED_CELL, 0, 0);
+    g.clearRect(0, 0, W, H);
     g.fillStyle = '#04070b';
     g.fillRect(0, 0, W, H);
     g.textBaseline = 'middle';
@@ -689,13 +704,13 @@ export function createAcademyScene(container, opts = {}) {
         g.font = LED_FONT_WORD;
         g.fillStyle = it.theme.word;
         g.shadowColor = it.theme.word;
-        g.shadowBlur = 5;
+        g.shadowBlur = 3;
         g.fillText(it.word, xx, LED_WORD_Y);
         // 뜻 — 단어 아래 두 줄까지
         if (it.mLines && it.mLines.length) {
           g.font = LED_FONT_MEAN;
           g.fillStyle = it.theme.meaning;
-          g.shadowBlur = 3;
+          g.shadowBlur = 2;
           g.fillText(it.mLines[0], xx, LED_MEAN_Y1);
           if (it.mLines[1]) g.fillText(it.mLines[1], xx, LED_MEAN_Y2);
         }
@@ -709,12 +724,7 @@ export function createAcademyScene(container, opts = {}) {
         g.fillRect(bx, 96, 3, 4);
       }
     }
-    // 논리 해상도 → 1536×432로 4배 확대(도트 느낌 유지 위해 보간 끔) + 도트 간격 마스크
-    ledCtx.imageSmoothingEnabled = false;
-    ledCtx.globalCompositeOperation = 'source-over';
-    ledCtx.clearRect(0, 0, LED_CW, LED_CH);
-    ledCtx.drawImage(ledSmall, 0, 0, LED_COLS, LED_ROWS, 0, 0, LED_CW, LED_CH);
-    ledCtx.drawImage(ledMask, 0, 0);
+    g.setTransform(1, 0, 0, 1, 0, 0);
     ledTex.needsUpdate = true;
   }
 
@@ -844,23 +854,31 @@ export function createAcademyScene(container, opts = {}) {
   makeBench(-3.85, -2.45);
   makeBench(3.85, -2.45);
 
-  // 벽면 현판 (로고 + 이름)
+  // 벽면 현판 (교표 + 이름)
   const plaqueCanvas = makeCanvas(1024, 256);
-  {
+  let plaqueTex = null;
+  function drawWallPlaque() {
     const g = plaqueCanvas.getContext('2d');
+    g.clearRect(0, 0, 1024, 256);
     const grd = g.createLinearGradient(0, 0, 0, 256);
     grd.addColorStop(0, '#295e50'); grd.addColorStop(1, '#1c4439');
     g.fillStyle = grd; roundRect(g, 0, 0, 1024, 256, 26); g.fill();
     g.strokeStyle = '#d9b56c'; g.lineWidth = 8; roundRect(g, 12, 12, 1000, 232, 20); g.stroke();
-    g.fillStyle = '#f6eeda'; g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.font = '800 86px "Malgun Gothic","Apple SD Gothic Neo",sans-serif';
-    g.fillText('만천초 교육시청 & 갤러리', 512, 106);
-    g.font = '700 30px "Malgun Gothic","Apple SD Gothic Neo",sans-serif';
+    if (schoolLogoReady) g.drawImage(schoolLogo, 40, 48, 160, 160);
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = '#f6eeda';
+    g.font = '800 80px "Malgun Gothic","Apple SD Gothic Neo",sans-serif';
+    g.fillText('만천초 교육시청 & 갤러리', 606, 106);
+    g.font = '700 27px "Malgun Gothic","Apple SD Gothic Neo",sans-serif';
     g.fillStyle = '#d9c79b';
-    g.fillText('M A N C H E O N   V I D E O   A C A D E M Y', 512, 186);
+    g.fillText('M A N C H E O N   V I D E O   A C A D E M Y', 606, 186);
+    if (plaqueTex) plaqueTex.needsUpdate = true;
   }
+  drawWallPlaque();
+  logoRedraw.push(drawWallPlaque);
   {
-    const mat = new THREE.MeshStandardMaterial({ map: canvasTex(plaqueCanvas, { aniso }), roughness: 0.55, metalness: 0.1, envMapIntensity: 0.4 });
+    plaqueTex = canvasTex(plaqueCanvas, { aniso });
+    const mat = new THREE.MeshStandardMaterial({ map: plaqueTex, roughness: 0.55, metalness: 0.1, envMapIntensity: 0.4 });
     const plaque = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.675, 0.06), mat);
     plaque.position.set(-11.9, 2.72, WALL_FRONT - 0.015);
     scene.add(plaque);
@@ -1474,7 +1492,7 @@ export function createAcademyScene(container, opts = {}) {
       id: film.id, title: film.title, grp, img, imgMat, plate, plateMat, ribbon, circBadge, halo, hit, frame, fillet,
       plaque, plaqueMat, plaqueCanvas, plaqueTex, plaqueBack, plaqueHit, hits: [hit, plaqueHit], glow: 1,
       ribbonMat: ribbon.material, circMat: circBadge.material, dim: 1, nightBase: 0,
-      x: 0, stationX: 0, texLoaded: false, data: film,
+      x: 0, y: POSTER_Y, row: 0, baseScale: 1, stationX: 0, texLoaded: false, data: film,
     };
     posterById.set(film.id, entry);
 
@@ -1483,11 +1501,18 @@ export function createAcademyScene(container, opts = {}) {
     entry.plateMat.needsUpdate = true;
     drawPlaque(entry, film);
     const posterUrl = film.poster || './logo.png';
-    loadTexture(posterUrl).then((t) => {
-      if (!t || posterById.get(film.id) !== entry) return;
+    const applyTex = (t) => {
+      if (!t || posterById.get(film.id) !== entry) return false;
       entry.imgMat.map = t;
       entry.imgMat.needsUpdate = true;
       entry.texLoaded = true;
+      return true;
+    };
+    loadTexture(posterUrl).then((t) => {
+      if (applyTex(t)) return null;
+      /* 유튜브 썬네일을 못 받아 오면 캔바스 기본 포스터로 대신한다 */
+      if (film.posterFallback) return loadTexture(film.posterFallback).then(applyTex);
+      return null;
     });
     ribbon.visible = !!film.watched;
     return entry;
@@ -1495,6 +1520,7 @@ export function createAcademyScene(container, opts = {}) {
 
   // 포스터 스포트라이트 풀 (최대 3개)
   const spotPool = [];
+  let lastSpotX = 1e9;
   for (let i = 0; i < 3; i++) {
     const sp = new THREE.SpotLight(0xffedc6, 0, 10, 0.62, 0.9, 1.3);
     sp.position.set(0, 3.3, -1.7);
@@ -1511,40 +1537,108 @@ export function createAcademyScene(container, opts = {}) {
   function layoutPosters() {
     const n = posterOrder.length;
     if (!n) return;
-    let xs;
-    if (n === 1) xs = [0];
-    else if (n <= 3) {
-      const spacing = 7.5, start = -((n - 1) * spacing) / 2;
-      xs = posterOrder.map((_, i) => start + i * spacing);
-    } else {
-      // 4편 이상: 첫 포스터는 제자리(-7.5)에 두고 오른쪽으로 이어 붙임
-      const spacing = Math.min(6.2, 20 / (n - 1));
-      xs = posterOrder.map((_, i) => -7.5 + i * spacing);
-    }
-    posterOrder.forEach((id, i) => {
-      const p = posterById.get(id);
-      if (!p) return;
-      const px = xs[i];
-      p.x = px;
-      p.stationX = clamp(px - 1.25, -13.6, 12.6);
-      p.grp.position.set(px, POSTER_Y, WALL_FRONT + 0.06);
-    });
-    spotPool.forEach((s, i) => {
-      const p = posterById.get(posterOrder[i]);
-      const on = !!p;
-      s.sp.visible = on; s.fixture.visible = on;
-      if (on) {
-        s.sp.position.set(p.x, 3.32, -1.72);
-        s.sp.target.position.set(p.x, POSTER_Y, WALL_FRONT + 0.06);
-        s.sp.intensity = 14;
-        s.fixture.position.set(p.x, 3.4, -1.95);
+
+    /* 1) 8편까지는 기존처럼 1줄 · 액자 크기 그대로 (적을 때는 크고 선명하게) */
+    if (n <= POSTER_SINGLE_MAX) {
+      let xs;
+      if (n === 1) xs = [0];
+      else if (n <= 3) {
+        const spacing = 7.5, start = -((n - 1) * spacing) / 2;
+        xs = posterOrder.map((_, i) => start + i * spacing);
+      } else {
+        // 4편 이상: 첫 포스터는 제자리(-7.5)에 두고 오른쪽으로 이어 붙임
+        const spacing = Math.min(6.2, 20 / (n - 1));
+        xs = posterOrder.map((_, i) => -7.5 + i * spacing);
       }
-    });
-    // 전시 구성이 바뀌어 갑자기 가까워진 포스터는 바로 자동으로 열지 않도록 잠시 막아 둠
+      posterOrder.forEach((id, i) => {
+        const p = posterById.get(id);
+        if (!p) return;
+        const px = xs[i];
+        p.x = px;
+        p.y = POSTER_Y;
+        p.row = 0;
+        p.baseScale = 1;
+        p.stationX = clamp(px - 1.25, -13.6, 12.6);
+        p.grp.scale.setScalar(1);
+        p.grp.position.set(px, POSTER_Y, WALL_FRONT + 0.06);
+      });
+      syncSpotlights(true);
+      markNearSuppressed();
+      return;
+    }
+
+    /* 2) 9편 이상: 액자를 줄여 2·3·4단으로 — 한 줄에 다 안 들어가면 단을 더 늘린다 */
+    let rows = 2;
+    let m = posterRowMetrics(rows);
+    /* 한 줄에 펼칠 수 있는 최대 열(개수) — 12열까지만 넓히고 그 이상은 단을 늘린다 */
+    const maxColsFor = (met) => Math.min(12, Math.max(1, Math.floor(POSTER_SPAN_MULTI / (2.0 * met.scale + 0.3)) + 1));
+    while (rows < POSTER_MAX_ROWS && n > rows * maxColsFor(m)) { rows++; m = posterRowMetrics(rows); }
+
+    const cols = Math.ceil(n / rows);
+    const fit = cols > 1 ? POSTER_SPAN_MULTI / (cols - 1) : 0;
+    const byWidth = cols > 1 ? Math.max(0.2, (fit - 0.3) / 2.0) : 1;
+    const scale = Math.min(m.scale, byWidth);
+    const step = POSTER_UNIT_H * scale + m.gap;
+    const spacing = cols > 1 ? clamp(POSTER_SPAN_MULTI / (cols - 1), 2.0 * scale + 0.3, 7.2) : 0;
+    const base = Math.floor(n / rows), extra = n % rows;
+    let idx = 0;
+    for (let r = 0; r < rows; r++) {
+      const count = base + (r < extra ? 1 : 0);
+      const y = POSTER_ROW_TOP - POSTER_UNIT_TOP * scale - r * step;
+      for (let j = 0; j < count; j++) {
+        const id = posterOrder[idx++];
+        const p = posterById.get(id);
+        if (!p) continue;
+        const x = count === 1 ? 0 : (j - (count - 1) / 2) * spacing;
+        p.x = x;
+        p.y = y;
+        p.row = r;
+        p.baseScale = scale;
+        p.stationX = clamp(x - 1.25, -13.6, 12.6);
+        p.grp.scale.setScalar(scale);
+        p.grp.position.set(x, y, WALL_FRONT + 0.06);
+      }
+    }
+    syncSpotlights(true);
+    markNearSuppressed();
+  }
+
+  /* 다단 배치에서 한 세트가 들어가는 크기·간격 */
+  const POSTER_MAX_ROWS = 4;
+  function posterRowMetrics(rows) {
+    const gap = 0.12;
+    const avail = POSTER_ROW_TOP - POSTER_ROW_BOTTOM;
+    const fitScale = (avail - gap * (rows - 1)) / (rows * POSTER_UNIT_H);
+    const scale = Math.max(0.26, Math.min(1, fitScale));
+    return { rows, scale, step: POSTER_UNIT_H * scale + gap, gap };
+  }
+
+  /* 전시 구성이 바뀌어 갑자기 가까워진 포스터는 바로 자동으로 열지 않도록 잠시 막아 둠 */
+  function markNearSuppressed() {
     for (const id of posterOrder) {
       const p = posterById.get(id);
       if (p && Math.abs(state.x - p.stationX) <= NEAR_DIST) state.suppress.add(id);
     }
+  }
+
+  /* 스포트라이트 — 액자를 지금 보고 있는 곳의 3편에 비춘대(행·크기가 바뀌어도 그 액자에 맞춰 조준) */
+  function syncSpotlights(force) {
+    const nearest = posterOrder
+      .map((id) => ({ p: posterById.get(id), d: Math.abs((posterById.get(id) || { x: 0 }).x - state.x) }))
+      .filter((o) => o.p)
+      .sort((a, b) => a.d - b.d)
+      .slice(0, spotPool.length);
+    spotPool.forEach((s, i) => {
+      const p = nearest[i] ? nearest[i].p : null;
+      const on = !!p;
+      s.sp.visible = on; s.fixture.visible = on;
+      if (on) {
+        s.sp.position.set(p.x, 3.32, -1.72);
+        s.sp.target.position.set(p.x, p.grp.position.y, WALL_FRONT + 0.06);
+        s.sp.intensity = 14;
+        s.fixture.position.set(p.x, 3.4, -1.95);
+      }
+    });
   }
 
   function syncPosters(films) {
@@ -2765,6 +2859,7 @@ export function createAcademyScene(container, opts = {}) {
       const sc = damp(e.grp.scale.x, baseScale * (on ? 1.03 : 1), 8, dt);
       e.grp.scale.setScalar(sc);
     }
+    if (Math.abs(state.x - lastSpotX) > 1.2) { lastSpotX = state.x; syncSpotlights(); }
     for (const id of posterOrder) {
       const p = posterById.get(id);
       if (!p) continue;
@@ -2772,9 +2867,9 @@ export function createAcademyScene(container, opts = {}) {
       const target = (p.nightBase || 0) + (active ? (id === state.hoverFilm ? 0.6 : 0.4) : 0);
       const cur = p.halo.material.opacity;
       p.halo.material.opacity = damp(cur, target, 9, dt);
-      const sc = damp(p.grp.scale.x, active ? 1.035 : 1, 9, dt);
+      const sc = damp(p.grp.scale.x, (p.baseScale || 1) * (active ? 1.035 : 1), 9, dt);
       p.grp.scale.setScalar(sc);
-      p.grp.position.y = POSTER_Y + Math.sin(elapsed * 1.4 + p.x) * (active ? 0.012 : 0.003);
+      p.grp.position.y = (p.y ?? POSTER_Y) + Math.sin(elapsed * 1.4 + p.x) * (active ? 0.012 : 0.003);
       p.glow = damp(p.glow ?? 1, active ? 1.08 : 1, 8, dt);
       if (p.imgMat.color) p.imgMat.color.setScalar(p.glow * (p.dim ?? 1));
     }
@@ -2832,6 +2927,9 @@ export function createAcademyScene(container, opts = {}) {
       return { x, y, visible: v.z < 1 && Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1, ndcX: Math.round(v.x * 1000) / 1000, ndcY: Math.round(v.y * 1000) / 1000 };
     },
     getLedTexture() { return ledCanvas.toDataURL('image/png'); },
+    /* 진단용: LED 간판·입구 현판 캔버스(교표가 그려졌는지 확인) */
+    getLedSignTexture() { return ledSignCanvas.toDataURL('image/png'); },
+    getWallPlaqueTexture() { return plaqueCanvas.toDataURL('image/png'); },
     /* 🎵 주크박스 — 재생 상태에 따라 네온·레코드·음표 애니메이션을 켜고 끈다 */
     setJukeboxPlaying(on) { jbPlaying = !!on; return jbPlaying; },
     getJukeboxState() { return { playing: jbPlaying, blend: Math.round(jbBlend * 1000) / 1000, hover: !!state.hoverJukebox }; },
@@ -2887,10 +2985,31 @@ export function createAcademyScene(container, opts = {}) {
     openNear() { if (state.nearFilm) openFilm(state.nearFilm); },
     resize,
     getStations() { const o = {}; for (const id of posterOrder) o[id] = posterById.get(id)?.stationX ?? 0; return o; },
+    /* 진단용: 영상 액자 배치(행·크기·배지) — 다단 배치 검증에 쓴다 */
+    getPosterLayout() {
+      return posterOrder.map((id) => {
+        const p = posterById.get(id);
+        if (!p) return null;
+        return {
+          id, x: Math.round(p.x * 100) / 100, y: Math.round(p.grp.position.y * 100) / 100,
+          row: p.row || 0, scale: Math.round((p.baseScale || 1) * 1000) / 1000,
+          ribbon: !!p.ribbon.visible, circular: !!p.circBadge.visible,
+          frameW: Math.round(2.0 * (p.baseScale || 1) * 100) / 100,
+        };
+      }).filter(Boolean);
+    },
+    getSpotlights() {
+      return spotPool.map((s) => ({
+        visible: !!s.sp.visible,
+        x: Math.round(s.sp.position.x * 100) / 100,
+        targetY: Math.round(s.sp.target.position.y * 100) / 100,
+        intensity: s.sp.intensity,
+      }));
+    },
     getPosterScreen(id) {
       const p = posterById.get(id);
       if (!p) return null;
-      const v = new THREE.Vector3(p.grp.position.x, POSTER_Y, p.grp.position.z + 0.06).project(camera);
+      const v = new THREE.Vector3(p.grp.position.x, p.grp.position.y, p.grp.position.z + 0.06).project(camera);
       const r = dom.getBoundingClientRect();
       return { x: r.left + (v.x * 0.5 + 0.5) * r.width, y: r.top + (-v.y * 0.5 + 0.5) * r.height, visible: v.z < 1 && Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1 };
     },

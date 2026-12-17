@@ -1,5 +1,5 @@
 /* 만천초 교육시청 & 갤러리 — UI · 영상 시청 · 관리자 · Drive 연동 */
-import { createAcademyScene } from './scene3d.js?v=20261216u';
+import { createAcademyScene } from './scene3d.js?v=20261217c';
 
 const $ = (id) => document.getElementById(id);
 
@@ -18,7 +18,7 @@ const HIDDEN_KEY = 'mancheon-academy-hidden-v1';   // 관리자가 이 기기에
 const CAMPAIGN_KEY = 'mancheon-academy-campaigns-v1';
 /* 기본 내장 영상의 기본 회람 연결 (관리자가 바꾼 선택값이 항상 우선) */
 const DEFAULT_CAMPAIGN = { committee: '2026-safety-01' };
-const MAX_FILMS = 12;
+const MAX_FILMS = 48;
 
 const BASE_VIDEOS = [
   { id: 'winter', title: '겨울철 안전보건', tag: '안전보건', src: './winter.mp4', poster: './winter.jpg', length: '1분 25초', base: true, fileName: '만천주무관_겨울철_안전보건.mp4' },
@@ -387,6 +387,7 @@ function completeWatch(id) {
   if (adminUnlocked) renderAdminList();
   const card = $('watchCard');
   card.classList.add('complete');
+  $('watchReset').hidden = false;
   updateProgressBar();
   clearTimeout(redirectTimer); redirectTimer = null;
   const cid = getFilmCampaign(id);
@@ -404,6 +405,42 @@ function completeWatch(id) {
     watchSign.disabled = true;
     watchSign.textContent = '✍️ 만천초 회람서명 하러 가기';
   }
+}
+
+/* ───────────── 시청 기록 초기화 ─────────────
+   한 번 시청 완료한 영상도 처음부터 다시 볼 수 있게 기록을 지운다.
+   - resetWatched(id): 영상 한 편
+   - resetAllWatched(): 이 브라우저의 모든 시청 완료 기록 */
+function resetWatched(id) {
+  if (!id || !watched[id]) return false;
+  delete watched[id];
+  persistWatched();
+  updateBadge();
+  renderChips();
+  if (scene) scene.setWatched(id, false);
+  if (adminUnlocked) renderAdminList();
+  return true;
+}
+
+function resetAllWatched(silent) {
+  const ids = Object.keys(watched);
+  if (ids.length === 0) return 0;
+  if (!silent && !confirm('모든 영상의 시청 완료 기록을 초기화할까요?\n(이 브라우저에 저장된 기록만 지워지고, 다른 사람 기록은 그대로입니다.)')) return 0;
+  watched = {};
+  persistWatched();
+  updateBadge();
+  renderChips();
+  if (scene) order.forEach((id) => scene.setWatched(id, false));
+  if (adminUnlocked) renderAdminList();
+  return ids.length;
+}
+
+let badgeFlashTimer = 0;
+function flashBadge(msg) {
+  if (!badge) return;
+  badge.textContent = msg;
+  clearTimeout(badgeFlashTimer);
+  badgeFlashTimer = setTimeout(() => { updateBadge(); }, 2800);
 }
 
 function goSign(campaignId) {
@@ -447,8 +484,9 @@ function openFilm(id) {
 
   $('watchTag').textContent = film.tag || '교육영상';
   $('filmTitle').textContent = film.title;
-  $('watchMeta').textContent = [film.length, film.driveId ? 'Google Drive 영상' : ''].filter(Boolean).join(' · ');
+  $('watchMeta').textContent = [film.length, film.youtubeId ? 'YouTube 영상' : (film.driveId ? 'Google Drive 영상' : '')].filter(Boolean).join(' · ');
   $('watchCard').classList.remove('complete');
+  $('watchReset').hidden = !watched[film.id];
   watchSign.hidden = true;
   watchSign.disabled = false;
   watchSign.textContent = '✍️ 만천초 회람서명 하러 가기';
@@ -473,7 +511,70 @@ function openFilm(id) {
 
   nearTip.hidden = true;
   if (!watchDialog.open) watchDialog.showModal();
+  if (film.youtubeId) { toYoutube(film); return; }
   video.play().catch(() => { /* 자동재생이 막히면 사용자가 재생 버튼을 누름 */ });
+}
+
+/* ───────────── 유튜브 영상 재생 ─────────────
+   <video> 대신 유튜브 임베드(enablejsapi=1)를 띄우고, IFrame Player API 의 메시지로
+   재생 끝(playerState 0)을 감지해 시청 완료로 기록한다. 감지가 안 되는 환경에서는
+   '✅ 시청 완료로 표시' 버튼을 누르면 된다. */
+let ytListenTimer = 0;
+function ytPost(obj) {
+  try {
+    if (embed.contentWindow) embed.contentWindow.postMessage(JSON.stringify(obj), '*');
+  } catch (e) { /* 무시 */ }
+}
+function startYoutubeListen() {
+  clearInterval(ytListenTimer);
+  let tries = 0;
+  const tick = () => {
+    if (!embedMode || !currentFilm) { clearInterval(ytListenTimer); ytListenTimer = 0; return; }
+    const f = videos.get(currentFilm);
+    if (!f || !f.youtubeId) { clearInterval(ytListenTimer); ytListenTimer = 0; return; }
+    ytPost({ event: 'listening', id: 1, channel: 'widget' });
+    if (++tries > 30) { clearInterval(ytListenTimer); ytListenTimer = 0; }
+  };
+  tick();
+  ytListenTimer = setInterval(tick, 1000);
+}
+function onYoutubeEnded() {
+  if (!embedMode) return;
+  const id = currentFilm || lastOpenedFilm;
+  if (!id) return;
+  const f = videos.get(id);
+  if (!f || !f.youtubeId) return;
+  if (watched[id]) { $('watchReset').hidden = false; return; }
+  completeWatch(id);
+}
+window.addEventListener('message', (e) => {
+  const origin = String(e.origin || '');
+  if (!/^https:\/\/(www\.|m\.)?youtube(-nocookie)?\.com$/.test(origin)) return;
+  let d = e.data;
+  if (typeof d === 'string') { try { d = JSON.parse(d); } catch (err) { return; } }
+  if (!d || typeof d !== 'object') return;
+  const st = d.info && typeof d.info.playerState === 'number' ? d.info.playerState : null;
+  if (st === 0) onYoutubeEnded();
+});
+
+function toYoutube(film) {
+  embedMode = true;
+  video.pause();
+  video.removeAttribute('src');
+  try { video.load(); } catch (e) { /* ignore */ }
+  video.hidden = true;
+  embedWrap.hidden = false;
+  embed.src = youtubeEmbedUrl(film.youtubeId);
+  $('watchStatus').textContent = (watched[film.id] ? '이미 시청을 마친 영상입니다. ' : '')
+    + '유튜브에서 재생합니다. 끝까지 보거나 아래 버튼을 누르면 시청 완료로 기록됩니다.';
+  watchSign.hidden = false;
+  watchSign.disabled = false;
+  const cid = getFilmCampaign(film.id);
+  watchSign.textContent = cid
+    ? ('✍️ 시청 완료 · ' + campaignShortTitle(cid) + ' 회람서명 하러 가기')
+    : '✅ 시청 완료로 표시';
+  updateProgressBar();
+  startYoutubeListen();
 }
 
 watchSign.addEventListener('click', () => {
@@ -503,8 +604,45 @@ watchSign.addEventListener('click', () => {
   if (cid) goSign(cid);
 });
 
+/* 시청 모달 안의 '시청 초기화' — 이 영상의 시청 완료 기록을 지우고 바로 다시 볼 수 있게 */
+$('watchReset').addEventListener('click', () => {
+  const id = lastOpenedFilm || currentFilm;
+  if (!id) return;
+  if (!resetWatched(id)) { $('watchReset').hidden = true; return; }
+  coverage = new Set(); coverageStart = null; prevTime = 0; prevWall = 0;
+  $('progressFill').style.width = '0%';
+  $('watchCard').classList.remove('complete');
+  clearTimeout(redirectTimer); redirectTimer = null;
+  $('watchReset').hidden = true;
+  if (!embedMode) watchSign.hidden = true;
+  const cid = getFilmCampaign(id);
+  $('watchStatus').textContent = '시청 기록을 초기화했어요. 처음부터 다시 보면 다시 시청 완료로 기록됩니다.'
+    + (cid ? ' 끝까지 재생하면 「' + campaignShortTitle(cid) + '」 회람서명 화면으로 이동합니다.' : '');
+});
+
+/* 상단 진행 표시 옆 — 이 브라우저의 전체 시청 기록 초기화 */
+$('resetWatchedBtn').addEventListener('click', () => {
+  const n = resetAllWatched(false);
+  if (!n) { flashBadge('초기화할 시청 기록이 없어요'); return; }
+  if (watchDialog.open) { $('watchReset').hidden = true; }
+  flashBadge('시청 기록 ' + n + '편을 초기화했어요');
+});
+
+/* 관리자 패널 — 전체 시청 기록 초기화 */
+$('adminResetWatched').addEventListener('click', () => {
+  const n = resetAllWatched(false);
+  const st = $('adminWatchState');
+  if (st) {
+    st.textContent = n
+      ? '시청 완료 기록 ' + n + '편을 초기화했어요. 이제 모든 영상을 처음부터 다시 볼 수 있어요.'
+      : '초기화할 시청 완료 기록이 없어요.';
+  }
+  if (n && watchDialog.open) $('watchReset').hidden = true;
+});
+
 watchDialog.addEventListener('close', () => {
   clearTimeout(redirectTimer); redirectTimer = null;
+  clearInterval(ytListenTimer); ytListenTimer = 0;
   const closedFilm = lastOpenedFilm;
   currentFilm = null;
   embedMode = false;
@@ -622,14 +760,17 @@ $('lightBtn').addEventListener('click', () => {
   updateLightUI();
 });
 
-/* ───────────── 🎵 주크박스 (Google Drive hongpage_music 폴더 12곡) ─────────────
+/* ───────────── 🎵 주크박스 (Google Drive hongpage_music 폴더) ─────────────
    구글 드라이브의 내려받기 주소(drive.google.com/uc?…)는 다른 사이트(GitHub Pages)에서
    <audio>로 열면 브라우저가 막아요(교차 사이트 403 / cross-origin-resource-policy).
-   그래서 hongpage 서버의 action=media(JSONP · hongpage_music 폴더 3MB 이하 파일)로
-   받아 blob URL로 바꿔 재생합니다. */
+   그래서 서버의 action=media(JSONP)로 받아 blob URL로 바꿔 재생합니다.
+   - Apps Script(SCRIPT_URL)가 v1.3.0 이상이면 SCRIPT_URL 의 action=media 사용
+   - 아직 v1.3.0 을 배포하지 않았으면 hongpage 서버(HONG_MUSIC_SERVER)로 그대로 재생
+   곡 목록은 서버 ?action=list 의 audios 를 우선 쓰고, 오디오 목록을 내려주지 않으면
+   아래 기본 12곡을 그대로 사용합니다. */
 const HONG_MUSIC_SERVER = 'https://script.google.com/macros/s/AKfycbzT2ywkMiLZaqLKAdwdxCRtNNSGDEXXZUeq-hUBs_6Uq5zRl8w4BKosIhvEFTIAGqSO/exec';
 const JUKEBOX_KEY = 'mancheon-academy-jukebox-v1';
-const JUKEBOX_TRACKS = [
+const JUKEBOX_FALLBACK_TRACKS = [
   { id: '1YJ740A8l_XiKzD5rtw6NQtxwj4YFKWYV', title: 'Jingle Bell Rock', artist: 'aespa', dur: 131 },
   { id: '1B5b0Bzn7b-R_4IgdMVcKCKk7W9a35AMv', title: 'All I Want for Christmas Is You', artist: 'Mariah Carey', dur: 242 },
   { id: '15WpuN3Q9ZHELd85yOTAsKrwFQCnF2IOn', title: '연수합창', artist: '', dur: 93 },
@@ -643,6 +784,11 @@ const JUKEBOX_TRACKS = [
   { id: '13FaXtoktQijtO91xJAK5Xb1R5oNcSssl', title: '456', artist: '', dur: 180 },
   { id: '1yFTH42HWcX0nf0rFsDfHfxI9dVqYOwVy', title: '시든 꽃에 물을 주듯', artist: 'HYNN', dur: 199 },
 ];
+/* 지금 재생 목록 — 서버 audios 가 내려오면 그 목록으로 바뀝니다 */
+let JUKEBOX_TRACKS = JUKEBOX_FALLBACK_TRACKS.map((t) => ({ ...t }));
+/* 주크박스 서버 상태: audios 를 내려주는 v1.3.0 이상인지 */
+const jbServer = { url: '', version: '', supportsAudio: false, loaded: false, audios: [], error: '' };
+const MAX_AUDIO_BYTES = 3670016;      // 3.5MB — media 로 받을 수 있는 한도
 
 const jukeboxDialog = $('jukeboxView');
 const jukeboxAudio = $('jukeboxAudio');
@@ -676,8 +822,9 @@ function jbB64ToBlob(b64, mime) {
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return new Blob([bytes], { type: mime || 'audio/mpeg' });
 }
-/* hongpage Apps Script(JSONP) — 교차 출처라 <script> 콜백으로 받는다 */
-function jbJsonp(params, timeoutMs = 90000) {
+/* 서버(JSONP) — 교차 출처라 <script> 콜백으로 받는다 */
+function jbJsonp(params, serverUrl, timeoutMs = 90000) {
+  const base = serverUrl || jbMediaServer();
   return new Promise((resolve, reject) => {
     const cb = 'mcJukebox' + Date.now().toString(36) + Math.floor(Math.random() * 100000);
     const s = document.createElement('script');
@@ -691,16 +838,55 @@ function jbJsonp(params, timeoutMs = 90000) {
       if (err) reject(err); else resolve(data);
     }
     window[cb] = (j) => {
-      if (!j || j.ok === false) { finish(new Error((j && j.error) || '음악 서버에서 오류가 났어요.')); return; }
+      if (!j || j.ok === false) { finish(new Error((j && (j.error || j.message)) || '음악 서버에서 오류가 났어요.')); return; }
       finish(null, j.data === undefined ? j : j.data);
     };
     s.onerror = () => finish(new Error('음악 서버에 연결하지 못했어요.'));
     const q = Object.keys(params).map((k) => encodeURIComponent(k) + '=' + encodeURIComponent(params[k]));
     q.push('callback=' + cb);
-    s.src = HONG_MUSIC_SERVER + (HONG_MUSIC_SERVER.includes('?') ? '&' : '?') + q.join('&');
+    s.src = base + (base.includes('?') ? '&' : '?') + q.join('&');
     document.head.appendChild(s);
   });
 }
+/** 곡 파일을 내려줄 서버 — Apps Script v1.3.0 이상이면 SCRIPT_URL, 아니면 hongpage 서버 */
+function jbMediaServer() {
+  return jbServer.supportsAudio && jbServer.url ? jbServer.url : HONG_MUSIC_SERVER;
+}
+
+/** 주크박스 모달의 '목록 새로고침' — 서버 ?action=list 로 최신 곡 목록을 다시 받아 온다.
+    지금 재생 중인 곡이 목록에 남아 있으면 그대로 이어 듣고, 사라졌을 때만 안전하게 멈춘다. */
+async function jbReloadList() {
+  const btn = $('jbReload');
+  const note = $('jbReloadNote');
+  if (btn) btn.disabled = true;
+  if (note) note.textContent = '서버에서 최신 음악 목록을 불러오는 중이에요…';
+  try {
+    const url = scriptUrl();
+    if (!url) throw new Error('Apps Script URL이 연결되지 않았어요. 관리자 화면에서 주소를 먼저 저장해 주세요.');
+    const res = await fetchJson(url + (url.includes('?') ? '&' : '?') + 'action=list');
+    if (!res || res.ok !== true) throw new Error(res && res.message ? res.message : '목록을 불러오지 못했어요.');
+    jbAdoptListResponse(url, res);
+    const keep = (JUKEBOX_TRACKS[jb.index] || {}).title || '';
+    if (note) {
+      note.textContent = '목록을 새로 불러왔어요 — ' + JUKEBOX_TRACKS.length + '곡'
+        + (jbServer.supportsAudio ? '' : ' (Code.gs v1.3.0 배포 전: 기본 12곡)')
+        + (keep ? ' · 「' + keep + '」 유지' : '');
+    }
+  } catch (e) {
+    if (note) note.textContent = '목록을 새로 불러오지 못했어요: ' + (e && e.message ? e.message : '오류');
+  } finally {
+    if (btn) btn.disabled = false;
+    jbSyncUI();
+  }
+}
+$('jbReload').addEventListener('click', jbReloadList);
+$('audioReload').addEventListener('click', async () => {
+  const st = $('audioStatus');
+  if (st) st.textContent = '주크박스 곡 목록을 다시 불러오는 중이에요…';
+  await loadServerList(true);
+  renderAdminAudioList();
+  if (st) st.textContent = '주크박스 곡 목록을 새로 불러왔어요 — ' + JUKEBOX_TRACKS.length + '곡';
+});
 function jbTrimCache(keepId) {
   while (jbCache.size > 4) {
     let victim = '';
@@ -806,6 +992,12 @@ function jbUpdateProgress() {
 }
 function jbRenderList() {
   const list = $('jbList');
+  const meta = $('jukeboxMeta');
+  if (meta) {
+    meta.textContent = 'Google Drive hongpage_music · ' + JUKEBOX_TRACKS.length + '곡'
+      + (jbServer.supportsAudio ? ' · 관리자에서 곡 추가·삭제' : ' · 관리자에서 곡 관리(Apps Script v1.3.0 배포 후)')
+      + ' · 창을 닫아도 음악은 계속 재생돼요';
+  }
   if (!list) return;
   list.replaceChildren();
   JUKEBOX_TRACKS.forEach((t, i) => {
@@ -818,7 +1010,8 @@ function jbRenderList() {
     const b = document.createElement('b'); b.textContent = t.title;
     const sm = document.createElement('small'); sm.textContent = t.artist || '내가 올린 음악';
     info.append(b, sm);
-    const dur = document.createElement('span'); dur.className = 'jb-tdur'; dur.textContent = jbFmt(t.dur);
+    const dur = document.createElement('span'); dur.className = 'jb-tdur';
+    dur.textContent = t.playable === false ? '재생 불가' : (t.dur ? jbFmt(t.dur) : '--:--');
     btn.append(num, info, dur);
     btn.addEventListener('click', () => { jbPlayIndex(i); });
     li.append(btn);
@@ -826,11 +1019,69 @@ function jbRenderList() {
   });
   jbSyncUI();
 }
+/** 서버 ?action=list 응답의 audios 로 주크박스 목록을 맞춘다.
+    - 오디오 목록이 없으면(v1.3.0 이전) 기존 기본 12곡을 그대로 둔다.
+    - 있는 목록은 기본 12곡의 제목·가수·길이와 파일 id 로 합쳐서 보이게 한다. */
+function jbApplyServerAudios(audios) {
+  if (!Array.isArray(audios) || !audios.length) return false;
+  const byId = new Map(JUKEBOX_FALLBACK_TRACKS.map((t) => [String(t.id), t]));
+  const merged = [];
+  for (const a of audios) {
+    const id = String((a && (a.driveFileId || a.id)) || '').trim();
+    if (!id) continue;
+    const fb = byId.get(id);
+    merged.push({
+      id,
+      title: (fb && fb.title) || String(a.title || '').trim() || '내가 올린 음악',
+      artist: fb ? (fb.artist || '') : String(a.artist || '').trim(),
+      dur: fb && fb.dur ? fb.dur : 0,
+      remote: true,
+      size: Number(a.size) || 0,
+      playable: a.playable !== false,
+    });
+  }
+  if (!merged.length) return false;
+  const prevId = (JUKEBOX_TRACKS[jb.index] || {}).id || '';
+  JUKEBOX_TRACKS = merged;
+  const keep = prevId ? JUKEBOX_TRACKS.findIndex((t) => t.id === prevId) : -1;
+  if (keep >= 0) {
+    jb.index = keep;
+  } else {
+    if (jb.playing || jb.loading) jbPause();
+    jb.index = Math.min(jb.index, JUKEBOX_TRACKS.length - 1);
+    if (jb.index < 0) jb.index = 0;
+    jb.loadedId = '';
+  }
+  jbSave();
+  jbRenderList();
+  renderAdminAudioList();
+  return true;
+}
+/** 영상·사진 목록(?action=list) 응답에 audios 가 들어 있으면 주크박스도 갱신한다. */
+function jbAdoptListResponse(baseUrl, res) {
+  if (!res || res.ok !== true) return;
+  const hasAudios = Array.isArray(res.audios);
+  jbServer.url = String(baseUrl || '');
+  jbServer.version = String(res.version || '');
+  jbServer.supportsAudio = hasAudios;
+  jbServer.audios = hasAudios ? res.audios : [];
+  jbServer.loaded = true;
+  jbServer.error = '';
+  if (hasAudios) jbApplyServerAudios(res.audios);
+  else { jbRenderList(); renderAdminAudioList(); }
+}
 async function jbPlayIndex(i) {
   const n = JUKEBOX_TRACKS.length;
+  if (!n) { jb.error = '주크박스에 곡이 없어요. 관리자 화면에서 음악을 올려 주세요.'; jbSyncUI(); return; }
   i = ((i % n) + n) % n;
   const track = JUKEBOX_TRACKS[i];
   if (!track) return;
+  if (track.playable === false) {
+    jb.index = i; jb.playing = false; jb.loading = false;
+    jb.error = '「' + track.title + '」은 3.5MB를 넘어 재생할 수 없어요. 3.5MB 이하 파일로 다시 올려 주세요.';
+    jbSave(); jbSyncUI(); jbSyncScene();
+    return;
+  }
   jb.index = i;
   jb.error = '';
   jbSave();
@@ -958,6 +1209,7 @@ jukeboxDialog.addEventListener('close', () => {
 function initJukebox() {
   try { jukeboxAudio.volume = Math.max(0, Math.min(1, jb.volume)); } catch (e) { /* ignore */ }
   jbRenderList();
+  renderAdminAudioList();
   jbSyncScene();
 }
 
@@ -1030,6 +1282,21 @@ function cleanTitleFromFile(fileName) {
   return String(fileName || '').replace(/\.[A-Za-z0-9]+$/, '').replace(/_+/g, ' ').replace(/\s+/g, ' ').trim() || '추가 교육영상';
 }
 
+/** 유튜브 주소 → 11자리 영상 ID (watch·youtu.be·shorts·embed·live 모두) */
+function youtubeIdFrom(text) {
+  const s = String(text || '').trim();
+  if (!s) return '';
+  if (/^[A-Za-z0-9_-]{11}$/.test(s)) return s;
+  const m = /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/|v\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/i.exec(s);
+  return m ? m[1] : '';
+}
+function youtubeWatchUrl(id) { return 'https://www.youtube.com/watch?v=' + encodeURIComponent(id); }
+function youtubeEmbedUrl(id) {
+  return 'https://www.youtube.com/embed/' + encodeURIComponent(id)
+    + '?enablejsapi=1&rel=0&playsinline=1&autoplay=1&origin=' + encodeURIComponent(location.origin);
+}
+function youtubePosterUrl(id) { return 'https://i.ytimg.com/vi/' + encodeURIComponent(id) + '/hqdefault.jpg'; }
+
 /** Drive 목록의 한 영상을 복도에 추가. 반환: 'added' | 'dup' | 'exists' | 'full' | 'skip' */
 function addRemoteVideo(v) {
   if (!v) return 'skip';
@@ -1048,10 +1315,16 @@ function addRemoteVideo(v) {
   // 이미 같은 제목의 영상이 있으면 중복 제외
   for (const f of videos.values()) if (normKey(f.title) === normKey(title)) return 'dup';
   if (order.length >= MAX_FILMS) return 'full';
-  const poster = v.posterDataUrl || defaultPoster(title, v.category || 'Google Drive');
+  const ytId = String(v.youtubeId || '').trim();
+  const isYt = /^[A-Za-z0-9_-]{11}$/.test(ytId);
+  const poster = isYt
+    ? (v.posterDataUrl || youtubePosterUrl(ytId))
+    : (v.posterDataUrl || defaultPoster(title, v.category || 'Google Drive'));
   videos.set(id, {
-    id, title, tag: v.category || 'Google Drive', src: '', poster,
-    length: v.durationLabel || '', driveId,
+    id, title, tag: v.category || (isYt ? '유튜브' : 'Google Drive'), src: '', poster,
+    posterFallback: isYt ? defaultPoster(title, '유튜브') : '',
+    length: v.durationLabel || '', driveId, youtubeId: isYt ? ytId : '',
+    youtubeUrl: isYt ? (v.youtubeUrl || youtubeWatchUrl(ytId)) : '',
     driveUrl: 'https://drive.google.com/file/d/' + driveId + '/view',
     fileName, remote: true, campaignId: String(v.campaignId || ''),
   });
@@ -1064,6 +1337,8 @@ async function loadServerList(quiet) {
   const url = scriptUrl();
   if (!url) {
     serverVideoCount = 0;
+    jbServer.url = ''; jbServer.version = ''; jbServer.supportsAudio = false; jbServer.loaded = false; jbServer.audios = [];
+    jbRenderList(); renderAdminAudioList();
     setServer("Apps Script URL이 아직 연결되지 않았습니다. 연결하면 Google Drive 'mancheonedu' 폴더의 영상이 복도에 자동으로 전시됩니다. (연결 전에는 기본 영상 3편만 표시)");
     updateUploadHelp();
     return;
@@ -1081,6 +1356,7 @@ async function loadServerList(quiet) {
     }
     serverVideoCount = list.length;
     if (Array.isArray(res.photos)) mergeServerPhotos(res.photos);
+    jbAdoptListResponse(url, res);
     setServer(`서버 연결됨 · Drive 영상 ${list.length}편 확인` +
       (added ? ` · 새로 전시한 영상 ${added}편` : '') +
       (dup ? ` · 기본 3편과 겹쳐 제외 ${dup}편` : ''));
@@ -1341,6 +1617,218 @@ async function removePhoto(id) {
   syncGallery();
 }
 
+/* ───────────── 🎵 관리자: 주크박스 음악 관리 ───────────── */
+function audioSizeLabel(bytes) {
+  const n = Number(bytes) || 0;
+  if (!n) return '';
+  return n >= 1048576 ? (Math.round(n / 104857.6) / 10).toFixed(1) + 'MB' : Math.round(n / 1024) + 'KB';
+}
+function isAudioFileName(file) {
+  if (!file) return false;
+  if (/^audio\//.test(file.type || '')) return true;
+  return /\.(mp3|m4a|mp4|aac|wav|ogg|oga|flac|opus|weba|webm)$/i.test(file.name || '');
+}
+
+function renderAdminAudioList() {
+  const ul = $('adminAudioList');
+  if (!ul) return;
+  ul.replaceChildren();
+  for (const t of JUKEBOX_TRACKS) {
+    const li = document.createElement('li');
+    const info = document.createElement('span');
+    const b = document.createElement('b'); b.textContent = t.title || '내가 올린 음악';
+    const sm = document.createElement('small');
+    sm.textContent = [t.artist || '', audioSizeLabel(t.size), t.remote ? 'Google Drive 음악' : '기본 목록', t.playable === false ? '3.5MB 초과 — 재생 불가' : '']
+      .filter(Boolean).join(' · ');
+    info.append(b, sm);
+    li.append(info);
+    if (t.remote) {
+      const del = document.createElement('button');
+      del.type = 'button'; del.className = 'danger'; del.textContent = '🗑️ 삭제';
+      del.setAttribute('aria-label', (t.title || '곡') + ' 주크박스에서 삭제');
+      del.addEventListener('click', () => removeAudioTrack(t.id));
+      li.append(del);
+    } else {
+      const em = document.createElement('em'); em.textContent = '기본'; li.append(em);
+    }
+    ul.append(li);
+  }
+  const st = $('audioServerState');
+  if (st) {
+    if (!scriptUrl()) st.textContent = 'Apps Script URL이 연결되지 않아 기본 12곡만 재생됩니다. 주소를 저장하면 곡 목록을 서버에서 읽어 옵니다.';
+    else if (jbServer.loaded && jbServer.supportsAudio) st.textContent = '서버 연결됨 (v' + (jbServer.version || '1.3.0') + ') · 위 목록에서 곡을 올리거나 지울 수 있어요.';
+    else if (jbServer.loaded) st.textContent = '서버에 audios 목록이 없어(Code.gs v1.3.0 이전) 기본 12곡을 쓰고 있어요. Code.gs v1.3.0을 배포하면 업로드·삭제가 켜집니다.';
+    else st.textContent = '곡 목록을 확인하고 있어요…';
+  }
+}
+
+async function uploadAudioToServer({ title, artist, file, base64 }) {
+  const url = scriptUrl();
+  if (!url) throw new Error('Apps Script URL이 연결되지 않아 음악을 올릴 수 없어요.');
+  const res = await fetchJson(url, {
+    method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({
+      action: 'adminUploadAudio', pin: ADMIN_PIN, title, artist,
+      fileName: file.name, mimeType: file.type || 'audio/mpeg', audioBase64: base64,
+    }),
+  });
+  if (!res) throw new Error('음악 서버가 응답하지 않았어요.');
+  if (res.ok !== true) {
+    const msg = res.message || '음악을 올리지 못했어요.';
+    if (res.code === 'UNKNOWN_ACTION' || /알 수 없는 요청/.test(msg)) {
+      throw new Error(msg + ' — Apps Script에 Code.gs v1.3.0을 붙여 넣고 [배포 → 배포 관리 → 편집 → 버전: 새 버전 → 배포]로 올렸는지 확인해 주세요.');
+    }
+    throw new Error(msg);
+  }
+  return res;
+}
+
+$('audioForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const st = $('audioStatus');
+  const btn = $('audioAddBtn');
+  const fileInput = $('audioFile');
+  const titleInput = $('audioTitle');
+  const artistInput = $('audioArtist');
+  const file = (fileInput.files || [])[0];
+  if (!file) { st.textContent = '음악 파일을 선택해 주세요.'; fileInput.focus(); return; }
+  if (!isAudioFileName(file)) { st.textContent = '오디오 파일(MP3 · M4A · WAV 등)만 올릴 수 있어요.'; return; }
+  const title = titleInput.value.trim() || cleanTitleFromFile(file.name) || '내가 올린 음악';
+  const artist = artistInput.value.trim();
+  if (file.size > MAX_AUDIO_BYTES) {
+    st.textContent = '이 파일은 ' + audioSizeLabel(file.size) + '예요. 3.5MB 이하(mp3 약 3분)로 줄여 올려 주세요.';
+    return;
+  }
+  btn.disabled = true;
+  try {
+    st.textContent = '음악 파일을 읽는 중이에요…';
+    const base64 = await fileToBase64(file);
+    st.textContent = "Google Drive 'hongpage_music' 폴더로 올리는 중이에요…";
+    const res = await uploadAudioToServer({ title, artist, file, base64 });
+    jbServer.url = scriptUrl();
+    jbServer.version = String(res.version || jbServer.version || '');
+    jbServer.supportsAudio = true;
+    jbServer.loaded = true;
+    if (!jbApplyServerAudios(res.audios)) {
+      // 서버가 목록을 안 내려줬으면 방금 올린 곡만 직접 추가
+      const row = res.audio || {};
+      const id = String(row.driveFileId || row.id || '');
+      if (id) {
+        JUKEBOX_TRACKS = [...JUKEBOX_TRACKS, { id, title, artist, dur: 0, remote: true, size: Number(row.size) || 0, playable: true }];
+        jbRenderList();
+      }
+    }
+    jbSyncUI();
+    renderAdminAudioList();
+    st.textContent = '「' + title + '」 곡을 주크박스에 추가했어요. 주크박스를 열어 들어 보세요.';
+    $('audioForm').reset();
+  } catch (err) {
+    st.textContent = '음악을 올리지 못했어요: ' + (err && err.message ? err.message : '오류');
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+async function removeAudioTrack(id) {
+  const track = JUKEBOX_TRACKS.find((t) => t.id === id);
+  if (!track) return;
+  if (!track.remote) {
+    alert('기본 목록의 곡은 Apps Script v1.3.0을 배포한 뒤 삭제할 수 있어요.');
+    return;
+  }
+  if (!confirm('「' + (track.title || '곡') + '」 곡을 주크박스에서 삭제할까요?\n(Google Drive hongpage_music 폴더의 휴지통으로 이동합니다.)')) return;
+  const url = scriptUrl();
+  if (!url) { alert('서버 주소가 없어 음악을 삭제하지 못했어요.'); return; }
+  try {
+    const res = await fetchJson(url, {
+      method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: 'adminDelete', pin: ADMIN_PIN, id }),
+    });
+    if (!res || res.ok !== true) throw new Error(res && res.message ? res.message : '삭제하지 못했어요.');
+  } catch (e) {
+    alert('음악을 삭제하지 못했어요: ' + (e && e.message ? e.message : '오류'));
+    return;
+  }
+  if (jbCache.has(id)) {
+    try { URL.revokeObjectURL(jbCache.get(id)); } catch (err) { /* ignore */ }
+    jbCache.delete(id);
+  }
+  if (jb.loadedId === id || (JUKEBOX_TRACKS[jb.index] || {}).id === id) jbPause();
+  JUKEBOX_TRACKS = JUKEBOX_TRACKS.filter((t) => t.id !== id);
+  if (jb.index >= JUKEBOX_TRACKS.length) jb.index = Math.max(0, JUKEBOX_TRACKS.length - 1);
+  jb.loadedId = '';
+  jbSave();
+  jbRenderList();
+  renderAdminAudioList();
+  const st = $('audioStatus');
+  if (st) st.textContent = '「' + (track.title || '곡') + '」 곡을 주크박스에서 지웠어요.';
+}
+
+/* ───────────── 관리자: 유튜브 URL 로 영상 추가 ───────────── */
+async function addYoutubeToServer({ title, youtubeUrl, youtubeId, category, campaignId }) {
+  const url = scriptUrl();
+  if (!url) throw new Error('Apps Script URL이 연결되지 않아 유튜브 영상을 등록할 수 없어요.');
+  const res = await fetchJson(url, {
+    method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ action: 'adminAddYoutube', pin: ADMIN_PIN, title, youtubeUrl, youtubeId, category, campaignId }),
+  });
+  if (!res) throw new Error('영상 서버가 응답하지 않았어요.');
+  if (res.ok !== true) {
+    const msg = res.message || '유튜브 영상을 등록하지 못했어요.';
+    if (res.code === 'UNKNOWN_ACTION' || /알 수 없는 요청/.test(msg)) {
+      throw new Error(msg + ' — Apps Script에 Code.gs v1.3.0을 붙여 넣고 [배포 → 배포 관리 → 편집 →  버전: 새 버전 → 배포]로 올렸는지 확인해 주세요.');
+    }
+    throw new Error(msg);
+  }
+  return res;
+}
+
+$('ytForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const st = $('ytStatus');
+  const btn = $('ytAddBtn');
+  const title = $('ytTitle').value.trim();
+  const urlText = $('ytUrl').value.trim();
+  const category = $('ytCategory').value.trim() || '유튜브';
+  const campaignId = ($('ytCampaign') && $('ytCampaign').value) || '';
+  const vid = youtubeIdFrom(urlText);
+  if (!title) { st.textContent = '영상 제목을 입력해 주세요.'; $('ytTitle').focus(); return; }
+  if (!vid) {
+    st.textContent = '유튜브 주소에서 영상 ID를 찾지 못했어요. (예: https://www.youtube.com/watch?v=XXXXXXXXXXX)';
+    $('ytUrl').focus();
+    return;
+  }
+  if (!scriptUrl()) {
+    st.textContent = 'Apps Script URL이 연결되지 않아 유튜브 영상을 등록할 수 없어요. 위 Google Drive 연동에서 주소를 먼저 저장해 주세요.';
+    return;
+  }
+  if (order.length >= MAX_FILMS) { st.textContent = `영상은 모두 ${MAX_FILMS}편까지 전시할 수 있어요.`; return; }
+  btn.disabled = true;
+  try {
+    st.textContent = '유튜브 영상을 등록하는 중이에요…';
+    const res = await addYoutubeToServer({ title, youtubeUrl: urlText || youtubeWatchUrl(vid), youtubeId: vid, category, campaignId });
+    const v = res.video || { id: res.driveFileId, driveFileId: res.driveFileId, youtubeId: vid, title, category, campaignId };
+    const r = addRemoteVideo(v);
+    if (r === 'added' || r === 'exists') {
+      st.textContent = '「' + title + '」 유튜브 영상을 복도에 걸었어요. 모든 교직원 화면에도 똑같이 보입니다.';
+    } else if (r === 'dup') {
+      st.textContent = '이미 같은 제목의 영상이 전시 중이라 새로 추가하지 않았어요.';
+    } else if (r === 'full') {
+      st.textContent = `영상은 모두 ${MAX_FILMS}편까지 전시할 수 있어요.`;
+    } else {
+      st.textContent = '유튜브 영상을 등록했지만 복도에 추가하지 못했어요.';
+    }
+    refreshAll();
+    $('ytForm').reset();
+    $('ytCategory').value = '유튜브';
+    fillCampaignSelect($('ytCampaign'), '');
+  } catch (err) {
+    st.textContent = '유튜브 영상을 등록하지 못했어요: ' + (err && err.message ? err.message : '오류');
+  } finally {
+    btn.disabled = false;
+  }
+});
+
 function addLocalFilm(row) {
   if (!row || !row.id || videos.has(row.id)) return;
   if (order.length >= MAX_FILMS) return;
@@ -1448,6 +1936,7 @@ function unlockAdmin() {
   $('scriptUrlInput').value = scriptUrl();
   renderAdminList();
   renderAdminPhotoList();
+  renderAdminAudioList();
   updateUploadHelp();
   loadServerList(true);
   loadEduCampaigns(true);
@@ -1472,6 +1961,7 @@ adminDialog.addEventListener('close', () => {
 $('saveScriptUrl').addEventListener('click', async () => {
   const v = $('scriptUrlInput').value.trim();
   try { if (v) localStorage.setItem(SCRIPT_URL_KEY, v); else localStorage.removeItem(SCRIPT_URL_KEY); } catch (e) { /* ignore */ }
+  jbServer.url = ''; jbServer.version = ''; jbServer.supportsAudio = false; jbServer.loaded = false; jbServer.audios = [];
   updateUploadHelp();
   if (v) {
     setServer("저장했어요. Google Drive 'mancheonedu' 폴더의 영상을 불러오는 중이에요…");
@@ -1519,6 +2009,8 @@ function fillCampaignSelect(sel, selectedId) {
 function renderCampaignControls() {
   const up = $('mediaCampaign');
   if (up) fillCampaignSelect(up, up.value || '');
+  const yt = $('ytCampaign');
+  if (yt) fillCampaignSelect(yt, yt.value || '');
   if (adminUnlocked) renderAdminList();
 }
 
@@ -1574,7 +2066,7 @@ function renderAdminList() {
     const info = document.createElement('span');
     const b = document.createElement('b'); b.textContent = f.title;
     const sm = document.createElement('small');
-    sm.textContent = [f.tag, f.length, f.base ? '기본 내장' : f.remote ? 'Google Drive' : '이 기기 저장'].filter(Boolean).join(' · ');
+    sm.textContent = [f.tag, f.length, f.base ? '기본 내장' : (f.youtubeId ? 'YouTube' : (f.remote ? 'Google Drive' : '이 기기 저장'))].filter(Boolean).join(' · ');
     info.append(b, sm);
     li.append(info);
     // 영상별 연결할 회람 선택
@@ -1599,7 +2091,7 @@ function renderAdminList() {
     if (f.base) {
       const em = document.createElement('em'); em.textContent = '기본'; li.append(em);
     } else {
-      const em = document.createElement('em'); em.textContent = f.remote ? 'Drive' : '이 기기'; li.append(em);
+      const em = document.createElement('em'); em.textContent = f.youtubeId ? 'YouTube' : (f.remote ? 'Drive' : '이 기기'); li.append(em);
     }
     // 기본 내장 영상도 이 기기에서 숨길 수 있다(파일은 그대로 두고 복도에서만 가림)
     const del = document.createElement('button');
@@ -1760,6 +2252,9 @@ window.__academyApp = {
   }),
   openFilm,
   openArt,
+  youtubeIdFrom: (s) => youtubeIdFrom(s),
+  resetWatched: (id) => resetWatched(id),
+  resetAllWatched: (silent) => resetAllWatched(silent),
   jukebox: {
     open: openJukebox,
     playIndex: (i) => jbPlayIndex(i),
@@ -1775,7 +2270,12 @@ window.__academyApp = {
       readyState: jukeboxAudio.readyState, currentTime: jukeboxAudio.currentTime,
       duration: jukeboxAudio.duration, paused: jukeboxAudio.paused,
       blobSrc: /^blob:/.test(jukeboxAudio.src), dialogOpen: jukeboxDialog.open,
+      server: { url: jbServer.url, version: jbServer.version, supportsAudio: jbServer.supportsAudio, loaded: jbServer.loaded, media: jbMediaServer() },
     }),
-    tracks: JUKEBOX_TRACKS.map((t) => ({ id: t.id, title: t.title, artist: t.artist, dur: t.dur })),
+    get tracks() { return JUKEBOX_TRACKS.map((t) => ({ id: t.id, title: t.title, artist: t.artist, dur: t.dur, remote: !!t.remote, playable: t.playable !== false })); },
+    get server() { return { url: jbServer.url, version: jbServer.version, supportsAudio: jbServer.supportsAudio, loaded: jbServer.loaded, count: jbServer.audios.length, media: jbMediaServer() }; },
+    adoptAudios: (audios) => jbApplyServerAudios(audios),
+    reload: () => loadServerList(true),
+    remove: (id) => removeAudioTrack(id),
   },
 };
