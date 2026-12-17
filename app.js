@@ -1,5 +1,5 @@
 /* 만천초 교육시청 & 갤러리 — UI · 영상 시청 · 관리자 · Drive 연동 */
-import { createAcademyScene } from './scene3d.js?v=20261217o';
+import { createAcademyScene } from './scene3d.js?v=20261217p';
 
 const $ = (id) => document.getElementById(id);
 
@@ -1601,15 +1601,18 @@ function renderAdminPhotoList() {
   if (!ul) return;
   ul.replaceChildren();
   for (const p of photos) {
+    const idx = photos.indexOf(p);
     const li = document.createElement('li');
+    const num = document.createElement('span');
+    num.className = 'ord-num';
+    num.textContent = (idx + 1) + '번';
     const info = document.createElement('span');
     const b = document.createElement('b'); b.textContent = p.title || '사진';
     const sm = document.createElement('small');
     sm.textContent = p.driveId ? 'Google Drive 사진' : '이 기기 사진';
     info.append(b, sm);
-    li.append(info);
+    li.append(num, info);
     // 갤러리 순서 변경 (▲ 앞으로 / ▼ 뒤로)
-    const idx = photos.indexOf(p);
     const ords = document.createElement('div');
     ords.className = 'ord-btns';
     const up = document.createElement('button');
@@ -2237,12 +2240,15 @@ function renderAdminList() {
     const f = videos.get(id);
     const idx = order.indexOf(id);
     const li = document.createElement('li');
+    const num = document.createElement('span');
+    num.className = 'ord-num';
+    num.textContent = (idx + 1) + '번';
     const info = document.createElement('span');
     const b = document.createElement('b'); b.textContent = f.title;
     const sm = document.createElement('small');
     sm.textContent = [f.tag, f.length, f.base ? '기본 내장' : (f.youtubeId ? 'YouTube' : (f.remote ? 'Google Drive' : '이 기기 저장'))].filter(Boolean).join(' · ');
     info.append(b, sm);
-    li.append(info);
+    li.append(num, info);
     // 영상별 연결할 회람 선택
     {
       const curCid = getFilmCampaign(id);
