@@ -1,5 +1,5 @@
 /* 만천초 교육시청 & 갤러리 — UI · 영상 시청 · 관리자 · Drive 연동 */
-import { createAcademyScene } from './scene3d.js?v=20261217n';
+import { createAcademyScene } from './scene3d.js?v=20261217o';
 
 const $ = (id) => document.getElementById(id);
 
@@ -1476,7 +1476,23 @@ async function loadServerList(quiet) {
       else if (r === 'dup') dup++;
     }
     serverVideoCount = list.length;
-    applySavedVideoOrder();
+    /* 서버(컴퓨터에서 저장한 순서)를 최우선으로 적용하고, 기기 localStorage도 서버 순서에 맞춘다 */
+    const serverIds = [];
+    for (const v of list) {
+      const did = v && (v.driveFileId || v.id);
+      if (!did) continue;
+      const vid = 'drive:' + did;
+      if (videos.has(vid) && !serverIds.includes(vid)) serverIds.push(vid);
+    }
+    if (serverIds.length) {
+      const rest = order.filter((id) => !serverIds.includes(id));
+      order.length = 0;
+      for (const id of serverIds) order.push(id);
+      for (const id of rest) order.push(id);
+      saveOrderIds(ORDER_KEY, [...order]);
+    } else {
+      applySavedVideoOrder();
+    }
     if (Array.isArray(res.photos)) mergeServerPhotos(res.photos);
     jbAdoptListResponse(url, res);
     setServer(`서버 연결됨 · Drive 영상 ${list.length}편 확인` +
@@ -1637,16 +1653,33 @@ async function loadLocalPhotos() {
 /** 서버(?action=list)가 내려준 photos 목록 중 아직 없는 사진만 추가 (중복·기기 사진은 그대로 둠) */
 function mergeServerPhotos(list) {
   if (!Array.isArray(list)) return;
-  let added = 0;
+  const serverIds = [];
   for (const p of list) {
     const driveId = p.driveFileId || p.id;
     if (!driveId) continue;
     const id = 'photo:' + driveId;
-    if (photos.some((x) => x.id === id)) continue;
+    serverIds.push(id);
+    const existing = photos.find((x) => x.id === id);
+    if (existing) {
+      existing.title = (p.title || existing.title || '사진').trim();
+      continue;
+    }
     photos.push({ id, title: (p.title || '사진').trim(), driveId, fileName: p.fileName || '', remote: true });
-    added++;
   }
-  if (added) { applySavedPhotoOrder(); if (scene) syncGallery(); else renderAdminPhotoList(); }
+  /* 서버 사진 순서를 그대로 우선 적용 (기기 localStorage가 덮어쓰지 않도록) */
+  if (serverIds.length) {
+    const byId = new Map(photos.map((p) => [p.id, p]));
+    const ordered = [];
+    for (const id of serverIds) {
+      const item = byId.get(id);
+      if (item && !ordered.includes(item)) ordered.push(item);
+    }
+    for (const p of photos) if (!serverIds.includes(p.id)) ordered.push(p);
+    photos.length = 0;
+    for (const p of ordered) photos.push(p);
+    saveOrderIds(PHOTO_ORDER_KEY, photos.map((p) => p.id));
+  }
+  if (scene) syncGallery(); else renderAdminPhotoList();
 }
 
 /** 올린 사진을 최대 1280px JPEG로 줄여 보관 (빠른 표시·용량 절약) */
