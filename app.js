@@ -1,5 +1,5 @@
 /* 만천초 교육시청 & 갤러리 — UI · 영상 시청 · 관리자 · Drive 연동 */
-import { createAcademyScene } from './scene3d.js?v=20261217k';
+import { createAcademyScene } from './scene3d.js?v=20261217l';
 
 const $ = (id) => document.getElementById(id);
 
@@ -532,7 +532,13 @@ function toEmbed(film) {
   try { video.load(); } catch (e) { /* ignore */ }
   video.hidden = true;
   embedWrap.hidden = false;
+  document.querySelector('#watch .video-wrap')?.classList.add('is-drive-embed');
   embed.src = 'https://drive.google.com/file/d/' + encodeURIComponent(film.driveId) + '/preview';
+  const openEl = $('watchDriveOpen');
+  if (openEl) {
+    openEl.href = 'https://drive.google.com/file/d/' + encodeURIComponent(film.driveId) + '/view';
+    openEl.hidden = false;
+  }
   $('watchStatus').textContent = 'Google Drive 플레이어로 재생합니다. 시청을 마치면 아래 버튼을 눌러 주세요.';
   watchSign.hidden = false;
   watchSign.disabled = false;
@@ -567,6 +573,8 @@ function openFilm(id) {
   watchSign.textContent = '✍️ 만천초 회람서명 하러 가기';
   embedWrap.hidden = true;
   embed.removeAttribute('src');
+  document.querySelector('#watch .video-wrap')?.classList.remove('is-drive-embed');
+  if ($('watchDriveOpen')) $('watchDriveOpen').hidden = true;
   video.hidden = false;
   $('progressFill').style.width = '0%';
   const filmCid = getFilmCampaign(film.id);

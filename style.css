@@ -570,7 +570,9 @@ button.danger:hover { background: #fbe4e0; }
   .cam-bar { right: 10px; bottom: calc(78px + env(safe-area-inset-bottom)); padding: 5px 6px; gap: 5px; }
   .cam-btn { height: 30px; min-width: 30px; font-size: 13px; padding: 0 7px; }
   .cam-btn.wide { font-size: 10.5px; padding: 0 9px; }
-  .watch-card { padding: 16px 12px 14px; border-radius: 18px; }
+  .watch-dialog { width: min(98vw, 960px); }
+  .watch-card { padding: 14px 8px 12px; border-radius: 18px; }
+  .video-wrap.is-drive-embed { min-height: 245px; aspect-ratio: auto; }
   .watch-head { padding-right: 40px; }
   .watch-actions { flex-direction: column; }
   .sign-btn { width: 100%; font-size: 14.5px; padding: 13px 12px; }
