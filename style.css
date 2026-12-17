@@ -469,6 +469,42 @@ button.danger:hover { background: #fbe4e0; }
   font-style: normal; font-size: 11px; font-weight: 800; color: #3c6b5a;
   border: 1px solid #b7cec1; border-radius: 999px; padding: 2px 8px; white-space: nowrap;
 }
+.admin-list .ord-btns {
+  display: inline-flex; flex-direction: column; gap: 2px; flex: 0 0 auto;
+}
+.admin-list button.ord {
+  padding: 1px 7px; font-size: 10px; line-height: 1.5; font-weight: 900; border-radius: 7px;
+  border: 1px solid #c9d1bd; background: #fff; color: #33463d; min-width: 30px;
+}
+.admin-list button.ord:hover:not(:disabled) { background: #e7f2ea; border-color: #9dbfa9; }
+.admin-list button.ord:disabled { opacity: 0.32; cursor: default; }
+.admin-list button.retitle {
+  padding: 6px 10px; font-size: 12px; font-weight: 800; white-space: nowrap; border-radius: 9px;
+  border: 1px solid #b7cec1; background: #eef7f1; color: #276350;
+}
+.admin-list button.retitle:hover { background: #e0f1e6; }
+.admin-list button.retitle[aria-expanded="true"] { background: #d8ebe1; border-color: #2f7d5b; }
+.title-edit {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  flex: 1 1 100%; margin: 2px 0 0; padding: 8px; border-radius: 10px;
+  background: #f1f7f2; border: 1px dashed #a8c4b4;
+}
+.title-edit-input {
+  flex: 1 1 180px; min-width: 0; padding: 8px 10px; border-radius: 9px;
+  border: 1.5px solid #c9d1bd; background: #fff; color: #1d3029;
+  font-size: 13.5px; font-weight: 700; outline: none;
+}
+.title-edit-input:focus { border-color: #2f7d5b; box-shadow: 0 0 0 3px rgba(47, 125, 91, 0.14); }
+.title-edit-input:disabled { background: #f4f6f2; color: #6f8277; }
+.title-edit button {
+  padding: 7px 12px; font-size: 12.5px; font-weight: 800; border-radius: 9px;
+  border: 1px solid #c9d1bd; background: #fff; color: #33463d;
+}
+.title-edit button.title-save { background: linear-gradient(180deg, #31805f, #1f5b48); border-color: #1f5b48; color: #fff; }
+.title-edit button.title-save:disabled { opacity: 0.6; }
+.title-edit button.title-cancel:hover { background: #f2ece3; }
+.title-edit-note { flex: 1 1 100%; margin: 0; font-size: 12px; font-weight: 700; color: #2f6b57; white-space: pre-line; }
+.title-edit-note[role="alert"] { color: #a2342b; }
 .admin-link {
   display: inline-flex; align-items: center; gap: 6px; margin-top: 14px;
   padding: 11px 16px; border-radius: 12px; border: 1px solid #20614f;

@@ -6,7 +6,7 @@
 <title>만천초등학교</title>
 <meta name="description" content="만천초 교육시청 & 갤러리 — 3D 가상 복도를 걸으며 교육영상을 시청하고 반대편 사진 갤러리도 감상할 수 있는 공간">
 <link rel="icon" href="./assets/mancheon-logo-favicon.png">
-<link rel="stylesheet" href="./style.css?v=20261217h">
+<link rel="stylesheet" href="./style.css?v=20261217j">
 <script type="importmap">
 {
   "imports": {
@@ -154,14 +154,14 @@
   </div>
 </dialog>
 
-<!-- 🎵 복도 주크박스 (Google Drive hongpage_music 12곡) -->
+<!-- 🎵 복도 주크박스 (Google Drive hongpage_music 9곡) -->
 <dialog id="jukeboxView" class="watch-dialog jukebox-dialog" aria-labelledby="jukeboxTitle">
   <div class="watch-card jukebox-card">
     <button class="close-btn" data-close="jukeboxView" type="button" aria-label="닫기">✕</button>
     <div class="watch-head">
       <span class="tag">🎵 주크박스</span>
       <h2 id="jukeboxTitle">복도 주크박스</h2>
-      <p id="jukeboxMeta" class="watch-meta">Google Drive hongpage_music · 12곡 · 창을 닫아도 음악은 계속 재생돼요</p>
+      <p id="jukeboxMeta" class="watch-meta">Google Drive hongpage_music · 9곡 · 창을 닫아도 음악은 계속 재생돼요</p>
     </div>
     <div class="jb-now">
       <div class="jb-disc" id="jbDisc" aria-hidden="true"><span>♪</span></div>
@@ -300,6 +300,7 @@
         <p id="photoStatus" class="upload-status" role="status"></p>
         <div class="tools"><button type="submit" class="primary" id="photoAddBtn">사진 추가</button></div>
         <ul id="adminPhotoList" class="admin-list"></ul>
+        <p id="photoOrderState" class="muted small" role="status"></p>
       </form>
 
       <form id="audioForm" novalidate>
@@ -332,6 +333,7 @@
 
       <h3>전시 중인 영상</h3>
       <ul id="adminList" class="admin-list"></ul>
+      <p id="orderState" class="muted small" role="status"></p>
       <div class="tools" id="restoreHiddenWrap" hidden>
         <button type="button" id="restoreHidden">↩️ 숨긴 기본 영상 다시 보이기</button>
       </div>
@@ -342,6 +344,6 @@
 </dialog>
 
 <noscript><div class="noscript">JavaScript를 켜야 3D 영상 교육원을 이용할 수 있습니다.</div></noscript>
-<script type="module" src="./app.js?v=20261217h"></script>
+<script type="module" src="./app.js?v=20261217j"></script>
 </body>
 </html>

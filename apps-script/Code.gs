@@ -1,5 +1,5 @@
 /**
- * 만천초 영상 교육원 — Google Apps Script 빌드 (v1.3.0)
+ * 만천초 영상 교육원 — Google Apps Script 빌드 (v1.4.0)
  * ------------------------------------------------------------------
  * Google Drive의 'mancheonedu' 폴더에 교직원이 올려 둔 영상 파일을
  * 그대로 목록(?action=list)으로 읽어 와 3D 복도에 자동으로 전시합니다.
@@ -9,14 +9,18 @@
  * ?action=list 의 audios 로 함께 내려 주고, ?action=media 로 파일을
  * base64 로 돌려주며(JSONP callback 지원), 관리자 화면에서 음악을
  * 올리고(adminUploadAudio) 지울(adminDelete) 수 있습니다.
+ * v1.4.0 부터는 전시 중인 영상의 제목을 관리자 화면에서 바꿀 수 있습니다
+ * (adminRenameVideo). 제목은 Drive 파일 설명(description)의 JSON 중
+ * title 에 저장하고, 파일 이름은 건드리지 않습니다. ?action=list 는
+ * 설명의 title 을 파일 이름보다 먼저 읽어 내려 줍니다.
  *
  * 기본 폴더: FOLDER_ID = 1FWaaYzI4hnHStMMnjDdHkP-5ZtaELm6k
  *  - 폴더 ID로 열지 못하면 이름 'mancheonedu' → 'macheonedu'(자칭 오타) 순서로
  *    폴더를 찾고, 그래도 없으면 'mancheonedu' 폴더를 새로 만듭니다.
  *
  * 지원 동작
- *  GET  ?action=ping   → { ok:true, version:'1.3.0', ... }
- *  GET  ?action=list   → { ok:true, version:'1.3.0', videos:[ {..., campaignId} ], photos:[ {...} ], audios:[ {...} ] }
+ *  GET  ?action=ping   → { ok:true, version:'1.4.0', ... }
+ *  GET  ?action=list   → { ok:true, version:'1.4.0', videos:[ {..., campaignId} ], photos:[ {...} ], audios:[ {...} ] }
  *  GET  ?action=media&id=<파일id>[&callback=<jsonp>]
  *       → { ok:true, data:{ id, name, mimeType, size, base64 } }  (3.5MB 이하 오디오만)
  *  POST { action:'adminCheck',  pin }
@@ -31,6 +35,14 @@
  *       → 'mancheonedu' 폴더에 유튜브 메타 JSON(text/plain) 파일을 만들고
  *         ?action=list 의 videos 에 youtubeId 로 함께 내려보냅니다
  *  POST { action:'adminSetCampaign', pin, id, campaignId }  → 영상에 연결할 회람 변경
+ *  POST { action:'adminRenameVideo', pin, id, title }
+ *       → 전시 중인 영상의 제목만 바꿉니다. Drive 설명 JSON 의 title 을 고치고
+ *         (유튜브 메타 파일은 본문 JSON 의 title 도 함께) 파일 이름은 그대로 둡니다.
+ *         → { ok:true, id, title }
+ *  POST { action:'adminReorder', pin, kind, ids }
+ *       → 전시 순서 바꾸기. kind 는 'video' | 'photo', ids 는 화면에 보이는 순서의 id 배열.
+ *         스크립트 속성 VIDEO_ORDER / PHOTO_ORDER 에 JSON 으로 저장하고
+ *         ?action=list 가 그 순서대로 내려 줍니다. → { ok:true, kind, count }
  *  POST { action:'adminDelete', pin, id }   → (영상·사진·음악·유튜브 모두) 휴지통으로 이동
  *
  * 영상에 연결할 회람(campaignId)은 Drive 파일 설명에 JSON으로 저장합니다:
@@ -51,7 +63,7 @@
  *     올리면 /exec 주소는 그대로이고 새 기능이 적용됩니다.
  */
 
-var VERSION = '1.3.0';
+var VERSION = '1.4.0';
 
 /* 사용자 드라이브의 'mancheonedu' 폴더 (기본 폴더) */
 var FOLDER_ID = '1FWaaYzI4hnHStMMnjDdHkP-5ZtaELm6k';
@@ -66,6 +78,9 @@ var MAX_AUDIO_UPLOAD_BYTES = MAX_AUDIO_BYTES;
 
 var ADMIN_PIN_FALLBACK = '0629';
 var ADMIN_PIN_PROP = 'ADMIN_PIN';
+/* 관리자가 정한 전시 순서(파일 id 배열 JSON) — adminReorder 가 저장 */
+var VIDEO_ORDER_PROP = 'VIDEO_ORDER';
+var PHOTO_ORDER_PROP = 'PHOTO_ORDER';
 var TZ = 'Asia/Seoul';
 
 var VIDEO_MIMES = {
@@ -142,6 +157,8 @@ function doPost(e) {
     if (action === 'adminUploadAudio') return adminUploadAudio_(body);
     if (action === 'adminAddYoutube') return adminAddYoutube_(body);
     if (action === 'adminSetCampaign') return adminSetCampaign_(body);
+    if (action === 'adminRenameVideo') return adminRenameVideo_(body);
+    if (action === 'adminReorder') return adminReorder_(body);
     if (action === 'adminDelete') return adminDelete_(body);
 
     return fail_('UNKNOWN_ACTION', '알 수 없는 요청입니다: ' + action);
@@ -220,9 +237,10 @@ function cleanTitle_(fileName) {
 function publicRow_(file) {
   var id = file.getId();
   var name = file.getName();
+  var meta = parseMeta_(file);
   return {
     id: id,
-    title: cleanTitle_(name),
+    title: metaTitle_(meta) || cleanTitle_(name),
     category: 'Google Drive',
     durationLabel: '',
     driveFileId: id,
@@ -233,6 +251,93 @@ function publicRow_(file) {
     createdAt: Utilities.formatDate(file.getDateCreated(), TZ, 'yyyy-MM-dd HH:mm:ss'),
     url: 'https://drive.google.com/file/d/' + id + '/view'
   };
+}
+
+/* ============================================================
+ * 전시 순서 — adminReorder 가 저장한 id 배열
+ * ============================================================ */
+function orderPropName_(kind) {
+  return kind === 'photo' ? PHOTO_ORDER_PROP : VIDEO_ORDER_PROP;
+}
+
+/** 저장된 순서(파일 id 배열). 없으면 [] */
+function savedOrder_(kind) {
+  var raw = String(prop_(orderPropName_(kind)) || '').trim();
+  if (!raw) return [];
+  try {
+    var j = JSON.parse(raw);
+    return Array.isArray(j) ? j.map(function (x) { return String(x || '').trim(); }) : [];
+  } catch (e) { return []; }
+}
+
+/** 'photo:' · 'yt:' · 'drive:' 같은 접두사를 떼어 비교 가능한 키로 */
+function orderKey_(id) {
+  return String(id || '').trim().replace(/^(photo:|yt:|drive:|audio:)/, '');
+}
+
+/** rows: [{key, row}] → 저장된 순서대로. 배열에 없는 새 항목은 기존 순서 그대로 뒤에 붙인다. */
+function sortBySavedOrder_(rows, kind) {
+  var order = savedOrder_(kind);
+  if (!rows || !rows.length) return [];
+  if (!order.length) return rows.map(function (r) { return r.row; });
+
+  var idx = {};
+  for (var i = 0; i < order.length; i++) {
+    var k = orderKey_(order[i]);
+    if (k && !Object.prototype.hasOwnProperty.call(idx, k)) idx[k] = i;
+  }
+  var known = [], rest = [];
+  for (var j = 0; j < rows.length; j++) {
+    var key = orderKey_(rows[j].key);
+    if (Object.prototype.hasOwnProperty.call(idx, key)) known.push({ i: idx[key], row: rows[j].row });
+    else rest.push(rows[j].row);
+  }
+  known.sort(function (a, b) { return a.i - b.i; });
+  var out = [];
+  for (var a = 0; a < known.length; a++) out.push(known[a].row);
+  for (var b = 0; b < rest.length; b++) out.push(rest[b]);
+  return out;
+}
+
+/** 'drive:' · 'yt:' 접두사가 붙은 번호도 받아 Drive 파일을 연다 */
+function fileById_(id) {
+  var key = String(id || '').trim();
+  if (!key) return null;
+  var tries = [key];
+  var alt = key.replace(/^(drive:|yt:)/, '');
+  if (alt !== key) tries.push(alt);
+  for (var i = 0; i < tries.length; i++) {
+    try { return DriveApp.getFileById(tries[i]); } catch (e) { /* 다음 후보 */ }
+  }
+  return null;
+}
+
+/** 작은 JSON/텍스트 파일의 본문을 JSON 으로 읽는다. 아니면 null */
+function readJsonBody_(file) {
+  try {
+    if (Number(file.getSize()) > 16384) return null;
+    var txt = String(file.getBlob().getDataAsString() || '').trim();
+    if (!txt) return null;
+    var j = JSON.parse(txt);
+    return (j && typeof j === 'object') ? j : null;
+  } catch (e) { return null; }
+}
+
+/** Drive 파일 설명(description)의 JSON 을 읽는다. JSON 이 아니거나 없으면 null.
+    (예전 버전은 설명에 제목을 글자로만 저장했는데, 그런 파일은 null 로 읽힙니다.) */
+function parseMeta_(file) {
+  var raw = '';
+  try { raw = String(file.getDescription() || '').trim(); } catch (e) { raw = ''; }
+  if (!raw) return null;
+  var j = null;
+  try { j = JSON.parse(raw); } catch (e) { return null; }
+  return (j && typeof j === 'object') ? j : null;
+}
+
+/** 설명 JSON 의 제목(관리자가 바꾼 제목) — 없으면 '' */
+function metaTitle_(meta) {
+  if (!meta) return '';
+  return String(meta.title || '').replace(/\s+/g, ' ').trim();
 }
 
 /** Drive 파일 설명에서 연결된 회람 id를 읽습니다. { "campaignId": "..." } */
@@ -288,9 +393,8 @@ function listVideos_() {
     } catch (e) { /* 개별 파일 오류는 건너뜀 */ }
   }
   rows.sort(function (a, b) { return a.at - b.at; });
-  var out = [];
-  for (var i = 0; i < rows.length; i++) out.push(rows[i].row);
-  return out;
+  /* 관리자가 정한 순서(adminReorder)가 있으면 그 순서대로 */
+  return sortBySavedOrder_(rows.map(function (r) { return { key: r.row.id, row: r.row }; }), 'video');
 }
 
 /* ============================================================
@@ -447,7 +551,8 @@ function listPhotos_() {
   files.sort(function (a, b) { return a.getDateCreated().getTime() - b.getDateCreated().getTime(); });
   var out = [];
   for (var i = 0; i < files.length; i++) out.push(photoRow_(files[i]));
-  return out;
+  /* 관리자가 정한 순서(adminReorder kind:'photo')가 있으면 그 순서대로 */
+  return sortBySavedOrder_(out.map(function (r) { return { key: r.id, row: r }; }), 'photo');
 }
 
 /* ============================================================
@@ -756,6 +861,86 @@ function adminSetCampaign_(body) {
     return fail_('SAVE_FAILED', '회람 연결을 저장하지 못했습니다: ' + errText_(e));
   }
   return ok_({ id: file.getId(), campaignId: campaignId });
+}
+
+/** 관리자: 전시 중인 영상의 순서를 저장합니다(한 번에 전체 순서). */
+function adminReorder_(body) {
+  if (!pinOk_(body)) return fail_('BAD_PIN', '비밀번호가 맞지 않습니다.');
+
+  var kind = String(body.kind || '').trim().toLowerCase() === 'photo' ? 'photo' : 'video';
+  var ids = body.ids;
+  if (typeof ids === 'string') {
+    try { ids = JSON.parse(ids); } catch (e) { ids = String(ids).split(','); }
+  }
+  if (!ids || !ids.length) return fail_('BAD_REQUEST', '순서로 저장할 id 가 없습니다.');
+
+  var clean = [];
+  for (var i = 0; i < ids.length && clean.length < 500; i++) {
+    var v = String(ids[i] || '').trim();
+    if (v) clean.push(v);
+  }
+  if (!clean.length) return fail_('BAD_REQUEST', '순서로 저장할 id 가 없습니다.');
+
+  try {
+    PropertiesService.getScriptProperties().setProperty(orderPropName_(kind), JSON.stringify(clean));
+  } catch (e) {
+    return fail_('SAVE_FAILED', '순서를 저장하지 못했습니다: ' + errText_(e));
+  }
+  return ok_({ kind: kind, count: clean.length });
+}
+
+/** 관리자: 전시 중인 영상의 제목만 바꿉니다.
+    - Drive 파일 이름은 그대로 두고 설명(description) JSON 의 title 만 바꿈 → ?action=list 가 meta.title 을 우선 사용
+    - 유튜브 메타 JSON 파일(kind:'youtube')은 본문 JSON 의 title 도 함ꔀ 바꿈
+    - 회람 연결(campaignId)·분류·유튜브 ID 같은 다른 정보는 그대로 유지 */
+function adminRenameVideo_(body) {
+  if (!pinOk_(body)) return fail_('BAD_PIN', '비밀번호가 맞지 않습니다.');
+
+  var id = String(body.id || '').trim();
+  var newTitle = String(body.title || '').replace(/\s+/g, ' ').trim();
+  if (!id) return fail_('BAD_REQUEST', 'id 값이 없습니다.');
+  if (!newTitle) return fail_('BAD_REQUEST', '영상 제목이 없습니다.');
+  if (newTitle.length > 80) newTitle = newTitle.slice(0, 80);
+
+  var file = fileById_(id);
+  if (!file) return fail_('NOT_FOUND', '해당 영상을 찾지 못했습니다.');
+
+  var meta = parseMeta_(file);
+  var yt = (meta && meta.kind === 'youtube') ? meta : null;
+  if (!yt) {
+    /* 설명이 지워진 유튜브 메타 파일이면 본문에서 kind 를 확인한다 */
+    var bodyJson = readJsonBody_(file);
+    if (bodyJson && bodyJson.kind === 'youtube') { yt = bodyJson; meta = bodyJson; }
+  }
+  if (!yt && !isVideoFile_(file)) {
+    return fail_('NOT_VIDEO', '영상 파일이 아니라 제목을 바꿀 수 없습니다.');
+  }
+  if (!meta) meta = {};
+  if (yt) {
+    /* 유튜브 정보(kind·youtubeId·url·category·campaignId)를 잃지 않도록 합쳐 저장 */
+    for (var k in yt) { if (!(k in meta)) meta[k] = yt[k]; }
+    meta.kind = 'youtube';
+    if (!meta.youtubeId) meta.youtubeId = youtubeIdFrom_(meta.url || '');
+  }
+  meta.title = newTitle;
+
+  try {
+    file.setDescription(JSON.stringify(meta));
+  } catch (e) {
+    return fail_('SAVE_FAILED', '영상 제목을 저장하지 못했습니다: ' + errText_(e));
+  }
+
+  if (yt) {
+    /* 본문 JSON 도 함께 맞춰 둔다(설명이 지워져도 제목이 유지되도록). */
+    var content = readJsonBody_(file) || {};
+    content.kind = 'youtube';
+    content.title = newTitle;
+    if (!content.youtubeId) content.youtubeId = meta.youtubeId || '';
+    if (!content.url && meta.url) content.url = meta.url;
+    try { file.setContent(JSON.stringify(content, null, 2)); } catch (e) { /* 설명만으로도 제목은 유지 */ }
+  }
+
+  return ok_({ id: file.getId(), title: newTitle });
 }
 
 function adminDelete_(body) {

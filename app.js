@@ -1,5 +1,5 @@
 /* 만천초 교육시청 & 갤러리 — UI · 영상 시청 · 관리자 · Drive 연동 */
-import { createAcademyScene } from './scene3d.js?v=20261217h';
+import { createAcademyScene } from './scene3d.js?v=20261217j';
 
 const $ = (id) => document.getElementById(id);
 
@@ -15,6 +15,9 @@ const SCRIPT_URL_KEY = 'mancheon-academy-script-url';
 const PROFILE_KEY = 'mancheon-academy-profile-v1';
 const WATCHED_KEY = 'mancheon-academy-watched-v1';
 const HIDDEN_KEY = 'mancheon-academy-hidden-v1';   // 관리자가 이 기기에서 숨긴 기본 내장 영상
+const TITLE_KEY = 'mancheon-academy-title-overrides-v1';  // 관리자가 바꾼 기본 내장 영상 제목
+const ORDER_KEY = 'mancheon-academy-order-v1';            // 이 기기에 저장한 전시 순서(영상)
+const PHOTO_ORDER_KEY = 'mancheon-academy-photo-order-v1'; // 이 기기에 저장한 사진 순서
 const CAMPAIGN_KEY = 'mancheon-academy-campaigns-v1';
 /* 기본 내장 영상의 기본 회람 연결 (관리자가 바꾼 선택값이 항상 우선) */
 const DEFAULT_CAMPAIGN = { committee: '2026-safety-01' };
@@ -38,10 +41,59 @@ for (const b of BASE_VIDEOS) {
   BASE_KEYS.add(normKey(b.title));
 }
 
+/* 관리자가 바꾼 기본 내장 영상 제목 — 이 기기에 저장(localStorage). 기본 제목으로 되돌리면 항목을 지운다.
+   Drive 영상 제목은 Apps Script(adminRenameVideo)가 Drive 설명에 저장하므로 모든 교직원 화면에 함께 반영된다. */
+let titleOverrides = {};
+try {
+  const t = JSON.parse(localStorage.getItem(TITLE_KEY) || '{}');
+  if (t && typeof t === 'object' && !Array.isArray(t)) titleOverrides = t;
+} catch (e) { /* ignore */ }
+function persistTitleOverrides() {
+  try { localStorage.setItem(TITLE_KEY, JSON.stringify(titleOverrides)); } catch (e) { /* ignore */ }
+}
+
+/* 이 기기에 저장한 전시 순서 — Drive 영상·사진은 서버(adminReorder)가 정본이고,
+   기본 내장 영상처럼 서버에 없는 항목까지 포함한 화면 순서는 이 기기에 함께 저장한다. */
+function loadOrderIds(key) {
+  try {
+    const a = JSON.parse(localStorage.getItem(key) || '[]');
+    return Array.isArray(a) ? a.filter((x) => typeof x === 'string' && x) : [];
+  } catch (e) { return []; }
+}
+function saveOrderIds(key, ids) {
+  try { localStorage.setItem(key, JSON.stringify(ids)); } catch (e) { /* ignore */ }
+}
+/** 저장된 순서를 현재 영상 목록에 적용 (없는 항목은 뒤에 기존 순서대로) */
+function applySavedVideoOrder() {
+  const saved = loadOrderIds(ORDER_KEY).filter((id) => videos.has(id));
+  if (!saved.length) return;
+  const rest = order.filter((id) => !saved.includes(id));
+  order.length = 0;
+  for (const id of saved) order.push(id);
+  for (const id of rest) order.push(id);
+}
+/** 저장된 순서를 현재 사진 목록에 적용 */
+function applySavedPhotoOrder() {
+  if (!photos.length) return;
+  const saved = loadOrderIds(PHOTO_ORDER_KEY).filter((id) => photos.some((p) => p.id === id));
+  if (!saved.length) return;
+  const byId = new Map(photos.map((p) => [p.id, p]));
+  const out = saved.map((id) => byId.get(id));
+  for (const p of photos) if (!saved.includes(p.id)) out.push(p);
+  photos.length = 0;
+  for (const p of out) photos.push(p);
+}
+/** 기본 내장 영상 사본 — 관리자가 바꾼 제목이 있으면 그 제목으로 */
+function baseFilm(b) {
+  const t = String(titleOverrides[b.id] || '').replace(/\s+/g, ' ').trim();
+  return t ? { ...b, title: t } : { ...b };
+}
+
 /* ───────────── 상태 ───────────── */
 const videos = new Map();
 const order = [];
-for (const b of BASE_VIDEOS) { videos.set(b.id, { ...b }); order.push(b.id); }
+for (const b of BASE_VIDEOS) { videos.set(b.id, baseFilm(b)); order.push(b.id); }
+applySavedVideoOrder();
 
 /* 이 기기에서 숨긴 기본 영상 (관리자 화면에서 복구 가능) */
 let hiddenBase = new Set();
@@ -790,34 +842,32 @@ $('lightBtn').addEventListener('click', () => {
    - Apps Script(SCRIPT_URL)가 v1.3.0 이상이면 SCRIPT_URL 의 action=media 사용
    - 아직 v1.3.0 을 배포하지 않았으면 hongpage 서버(HONG_MUSIC_SERVER)로 그대로 재생
    곡 목록은 서버 ?action=list 의 audios 를 우선 쓰고, 오디오 목록을 내려주지 않으면
-   아래 기본 12곡을 그대로 사용합니다. */
+   아래 기본 목록(지금 Drive hongpage_music 에 있는 9곱)을 그대로 사용합니다. */
 const HONG_MUSIC_SERVER = 'https://script.google.com/macros/s/AKfycbzT2ywkMiLZaqLKAdwdxCRtNNSGDEXXZUeq-hUBs_6Uq5zRl8w4BKosIhvEFTIAGqSO/exec';
 const JUKEBOX_KEY = 'mancheon-academy-jukebox-v1';
 const JUKEBOX_FALLBACK_TRACKS = [
   { id: '1YJ740A8l_XiKzD5rtw6NQtxwj4YFKWYV', title: 'Jingle Bell Rock', artist: 'aespa', dur: 131 },
   { id: '1B5b0Bzn7b-R_4IgdMVcKCKk7W9a35AMv', title: 'All I Want for Christmas Is You', artist: 'Mariah Carey', dur: 242 },
-  { id: '15WpuN3Q9ZHELd85yOTAsKrwFQCnF2IOn', title: '연수합창', artist: '', dur: 93 },
   { id: '1VPv73Z6wlYFKqChVaiEAbeTJKAV_hJo_', title: '너에게 못했던 내 마지막 말은', artist: '다비치', dur: 268 },
   { id: '1nzlgPurs40wkcM2YanS4xTDCVBYssQSW', title: '081', artist: '', dur: 246 },
   { id: '1W45bLR4HnU83GnN4svSmkbLvWFm0nl0p', title: '057', artist: '', dur: 265 },
   { id: '1ju_fiqzbQZ1-Tans15dSfme_5o5O-rim', title: '064', artist: '', dur: 257 },
   { id: '13LDxmWwgzuNAUzL0WQVGEJNp0ETc25GU', title: '075', artist: '', dur: 238 },
   { id: '19hUC7WsMCx8EY_KVp-YvbxurhaVPZZDJ', title: '079', artist: '', dur: 217 },
-  { id: '1jHqQDPMqjy5lIBZjLvAkOXk91OtbV5z7', title: '123', artist: '', dur: 180 },
-  { id: '13FaXtoktQijtO91xJAK5Xb1R5oNcSssl', title: '456', artist: '', dur: 180 },
   { id: '1yFTH42HWcX0nf0rFsDfHfxI9dVqYOwVy', title: '시든 꽃에 물을 주듯', artist: 'HYNN', dur: 199 },
 ];
 /* 지금 재생 목록 — 서버 audios 가 내려오면 그 목록으로 바뀝니다 */
 let JUKEBOX_TRACKS = JUKEBOX_FALLBACK_TRACKS.map((t) => ({ ...t }));
 /* 주크박스 서버 상태: audios 를 내려주는 v1.3.0 이상인지 */
-const jbServer = { url: '', version: '', supportsAudio: false, loaded: false, audios: [], error: '' };
+const jbServer = { url: '', version: '', supportsAudio: false, loaded: false, loadedAt: 0, audios: [], error: '' };
+const JB_LIST_TTL = 5 * 60 * 1000;   // 곡 목록을 다시 확인하는 간격(5분)
 const MAX_AUDIO_BYTES = 3670016;      // 3.5MB — media 로 받을 수 있는 한도
 
 const jukeboxDialog = $('jukeboxView');
 const jukeboxAudio = $('jukeboxAudio');
 const jb = {
   index: 0, playing: false, loading: false, shuffle: false, loop: true, volume: 0.6,
-  loadToken: 0, loadedId: '', error: '',
+  loadToken: 0, loadedId: '', error: '', refreshing: false,
 };
 try {
   const s = JSON.parse(localStorage.getItem(JUKEBOX_KEY) || 'null');
@@ -892,7 +942,7 @@ async function jbReloadList() {
     const keep = (JUKEBOX_TRACKS[jb.index] || {}).title || '';
     if (note) {
       note.textContent = '목록을 새로 불러왔어요 — ' + JUKEBOX_TRACKS.length + '곡'
-        + (jbServer.supportsAudio ? '' : ' (Code.gs v1.3.0 배포 전: 기본 12곡)')
+        + (jbServer.supportsAudio ? '' : ' (Code.gs v1.3.0 배포 전: 기본 ' + JUKEBOX_FALLBACK_TRACKS.length + '곡)')
         + (keep ? ' · 「' + keep + '」 유지' : '');
     }
   } catch (e) {
@@ -1043,10 +1093,11 @@ function jbRenderList() {
   jbSyncUI();
 }
 /** 서버 ?action=list 응답의 audios 로 주크박스 목록을 맞춘다.
-    - 오디오 목록이 없으면(v1.3.0 이전) 기존 기본 12곡을 그대로 둔다.
-    - 있는 목록은 기본 12곡의 제목·가수·길이와 파일 id 로 합쳐서 보이게 한다. */
+    - audios 배열이 아예 없으면(v1.3.0 이전) 기존 기본 목록을 그대로 둔다.
+    - 배열이 있으면 빈 배열이라도 그대로 따른다(드라이브에서 지운 곡이 다시 보이지 않도록).
+    - 있는 목록은 기본 목록의 제목·가수·길이와 파일 id 로 합쳐서 보이게 한다. */
 function jbApplyServerAudios(audios) {
-  if (!Array.isArray(audios) || !audios.length) return false;
+  if (!Array.isArray(audios)) return false;   // v1.3.0 이전: 목록 정보 자체가 없을 때만 기본 목록 유지
   const byId = new Map(JUKEBOX_FALLBACK_TRACKS.map((t) => [String(t.id), t]));
   const merged = [];
   for (const a of audios) {
@@ -1063,9 +1114,20 @@ function jbApplyServerAudios(audios) {
       playable: a.playable !== false,
     });
   }
-  if (!merged.length) return false;
   const prevId = (JUKEBOX_TRACKS[jb.index] || {}).id || '';
   JUKEBOX_TRACKS = merged;
+  if (!merged.length) {
+    /* 서버가 정말 "곡 없음"을 알려 준 경우 — 예전 기본 목록을 다시 보여 주지 않는다 */
+    if (jb.playing || jb.loading) jbPause();
+    jb.index = 0;
+    jb.loadedId = '';
+    jb.error = '주크박스에 곡이 없어요. 관리자 화면에서 음악을 올려 주세요.';
+    jbSave();
+    jbRenderList();
+    renderAdminAudioList();
+    jbSyncUI();
+    return true;
+  }
   const keep = prevId ? JUKEBOX_TRACKS.findIndex((t) => t.id === prevId) : -1;
   if (keep >= 0) {
     jb.index = keep;
@@ -1089,6 +1151,7 @@ function jbAdoptListResponse(baseUrl, res) {
   jbServer.supportsAudio = hasAudios;
   jbServer.audios = hasAudios ? res.audios : [];
   jbServer.loaded = true;
+  jbServer.loadedAt = Date.now();
   jbServer.error = '';
   if (hasAudios) jbApplyServerAudios(res.audios);
   else { jbRenderList(); renderAdminAudioList(); }
@@ -1174,6 +1237,28 @@ function openJukebox() {
   if (!jukeboxDialog.open) jukeboxDialog.showModal();
   jbRenderList();
   jbSyncUI();
+  /* 열 때마다 드라이브(hongpage_music)의 최신 곡 목록을 확인한다
+     — 처음 열었거나 마지막 확인 뒤 5분이 지났으면 ?action=list 를 다시 부른다. */
+  if (!jbServer.loaded || (Date.now() - (jbServer.loadedAt || 0)) > JB_LIST_TTL) jbRefreshQuietly();
+}
+
+/** 주크박스를 열 때 조용히 곡 목록만 새로 받아 온다(실패하면 기존 목록 유지) */
+async function jbRefreshQuietly() {
+  if (jb.refreshing) return;
+  const url = scriptUrl();
+  if (!url) return;
+  jb.refreshing = true;
+  try {
+    const res = await fetchJson(url + (url.includes('?') ? '&' : '?') + 'action=list');
+    if (res && res.ok === true) {
+      jbAdoptListResponse(url, res);
+      jbSyncUI();
+    }
+  } catch (e) {
+    /* 조용히 넘어간다 — 지금 보이던 목록을 그대로 쓴다 */
+  } finally {
+    jb.refreshing = false;
+  }
 }
 /** 교육영상 모달이 열릴 때 소리가 겹치지 않게 주크박스를 자동 일시정지한다 */
 function jukeboxPauseForVideo() {
@@ -1330,7 +1415,12 @@ function addRemoteVideo(v) {
   const id = 'drive:' + driveId;
   if (videos.has(id)) {
     const ex = videos.get(id);
-    if (ex && v.campaignId !== undefined) ex.campaignId = String(v.campaignId || '');
+    if (ex) {
+      if (v.campaignId !== undefined) ex.campaignId = String(v.campaignId || '');
+      /* 서버가 내려준 제목(관리자가 바꾼 제목 포함)이 다르면 맞춰 둔다 */
+      const serverTitle = String(v.title || '').replace(/\s+/g, ' ').trim();
+      if (serverTitle && serverTitle !== ex.title) ex.title = serverTitle;
+    }
     return 'exists';
   }
   // 기본 내장 3편과 파일명 또는 제목이 같으면 중복으로 제외
@@ -1378,6 +1468,7 @@ async function loadServerList(quiet) {
       else if (r === 'dup') dup++;
     }
     serverVideoCount = list.length;
+    applySavedVideoOrder();
     if (Array.isArray(res.photos)) mergeServerPhotos(res.photos);
     jbAdoptListResponse(url, res);
     setServer(`서버 연결됨 · Drive 영상 ${list.length}편 확인` +
@@ -1493,6 +1584,22 @@ function renderAdminPhotoList() {
     sm.textContent = p.driveId ? 'Google Drive 사진' : '이 기기 사진';
     info.append(b, sm);
     li.append(info);
+    // 갤러리 순서 변경 (▲ 앞으로 / ▼ 뒤로)
+    const idx = photos.indexOf(p);
+    const ords = document.createElement('div');
+    ords.className = 'ord-btns';
+    const up = document.createElement('button');
+    up.type = 'button'; up.className = 'ord'; up.textContent = '▲';
+    up.title = '앞으로 이동'; up.setAttribute('aria-label', (p.title || '사진') + ' 앞으로 이동');
+    up.disabled = idx === 0;
+    up.addEventListener('click', () => movePhoto(p.id, -1));
+    const down = document.createElement('button');
+    down.type = 'button'; down.className = 'ord'; down.textContent = '▼';
+    down.title = '뒤로 이동'; down.setAttribute('aria-label', (p.title || '사진') + ' 뒤로 이동');
+    down.disabled = idx === photos.length - 1;
+    down.addEventListener('click', () => movePhoto(p.id, 1));
+    ords.append(up, down);
+    li.append(ords);
     const del = document.createElement('button');
     del.type = 'button'; del.className = 'danger'; del.textContent = '삭제';
     del.setAttribute('aria-label', (p.title || '사진') + ' 삭제');
@@ -1513,6 +1620,7 @@ async function loadLocalPhotos() {
     const rows = await txStore('photos', 'readonly', (s) => s.getAll());
     if (Array.isArray(rows) && rows.length) {
       for (const r of rows) addPhoto({ id: r.id, title: r.title, src: r.src, fileName: r.fileName || '' });
+      applySavedPhotoOrder();
       if (scene) syncGallery();
     }
   } catch (e) { /* IndexedDB 불가 시 무시 */ }
@@ -1530,7 +1638,7 @@ function mergeServerPhotos(list) {
     photos.push({ id, title: (p.title || '사진').trim(), driveId, fileName: p.fileName || '', remote: true });
     added++;
   }
-  if (added) { if (scene) syncGallery(); else renderAdminPhotoList(); }
+  if (added) { applySavedPhotoOrder(); if (scene) syncGallery(); else renderAdminPhotoList(); }
 }
 
 /** 올린 사진을 최대 1280px JPEG로 줄여 보관 (빠른 표시·용량 절약) */
@@ -1678,9 +1786,9 @@ function renderAdminAudioList() {
   }
   const st = $('audioServerState');
   if (st) {
-    if (!scriptUrl()) st.textContent = 'Apps Script URL이 연결되지 않아 기본 12곡만 재생됩니다. 주소를 저장하면 곡 목록을 서버에서 읽어 옵니다.';
+    if (!scriptUrl()) st.textContent = 'Apps Script URL이 연결되지 않아 기본 ' + JUKEBOX_FALLBACK_TRACKS.length + '곡만 재생됩니다. 주소를 저장하면 곡 목록을 서버에서 읽어 옵니다.';
     else if (jbServer.loaded && jbServer.supportsAudio) st.textContent = '서버 연결됨 (v' + (jbServer.version || '1.3.0') + ') · 위 목록에서 곡을 올리거나 지울 수 있어요.';
-    else if (jbServer.loaded) st.textContent = '서버에 audios 목록이 없어(Code.gs v1.3.0 이전) 기본 12곡을 쓰고 있어요. Code.gs v1.3.0을 배포하면 업로드·삭제가 켜집니다.';
+    else if (jbServer.loaded) st.textContent = '서버에 audios 목록이 없어(Code.gs v1.3.0 이전) 기본 ' + JUKEBOX_FALLBACK_TRACKS.length + '곡을 쓰고 있어요. Code.gs v1.3.0을 배포하면 업로드·삭제가 켜집니다.';
     else st.textContent = '곡 목록을 확인하고 있어요…';
   }
 }
@@ -1874,6 +1982,7 @@ async function loadLocalVideos() {
     const rows = await tx('readonly', (s) => s.getAll());
     if (Array.isArray(rows) && rows.length) {
       rows.forEach(addLocalFilm);
+      applySavedVideoOrder();
       refreshAll();
     }
   } catch (e) { /* IndexedDB 사용 불가 시 무시 */ }
@@ -2085,6 +2194,7 @@ function renderAdminList() {
   ul.replaceChildren();
   for (const id of order) {
     const f = videos.get(id);
+    const idx = order.indexOf(id);
     const li = document.createElement('li');
     const info = document.createElement('span');
     const b = document.createElement('b'); b.textContent = f.title;
@@ -2116,6 +2226,28 @@ function renderAdminList() {
     } else {
       const em = document.createElement('em'); em.textContent = f.youtubeId ? 'YouTube' : (f.remote ? 'Drive' : '이 기기'); li.append(em);
     }
+    // 전시 순서 변경 (▲ 앞으로 / ▼ 뒤로) — 목록·3D 복도·바로 보기 침이 함께 바뀐다
+    const ords = document.createElement('div');
+    ords.className = 'ord-btns';
+    const up = document.createElement('button');
+    up.type = 'button'; up.className = 'ord'; up.textContent = '▲';
+    up.title = '앞으로 이동'; up.setAttribute('aria-label', f.title + ' 앞으로 이동');
+    up.disabled = idx === 0;
+    up.addEventListener('click', () => moveFilm(id, -1));
+    const down = document.createElement('button');
+    down.type = 'button'; down.className = 'ord'; down.textContent = '▼';
+    down.title = '뒤로 이동'; down.setAttribute('aria-label', f.title + ' 뒤로 이동');
+    down.disabled = idx === order.length - 1;
+    down.addEventListener('click', () => moveFilm(id, 1));
+    ords.append(up, down);
+    li.append(ords);
+    // 전시 중인 영상 제목 수정 — 목록 항목 안에 입력창을 열어 저장한다
+    const retitle = document.createElement('button');
+    retitle.type = 'button'; retitle.className = 'retitle'; retitle.textContent = '✏️ 제목 수정';
+    retitle.setAttribute('aria-label', f.title + ' 제목 수정');
+    retitle.setAttribute('aria-expanded', 'false');
+    retitle.addEventListener('click', () => openTitleEditor(li, id, retitle));
+    li.append(retitle);
     // 기본 내장 영상도 이 기기에서 숨길 수 있다(파일은 그대로 두고 복도에서만 가림)
     const del = document.createElement('button');
     del.type = 'button'; del.className = 'danger'; del.textContent = '삭제';
@@ -2130,13 +2262,205 @@ function renderAdminList() {
 
 $('restoreHidden').addEventListener('click', restoreHiddenBase);
 
+/* ───────────── 관리자: 전시 중인 영상 제목 수정 ───────────── */
+/** 목록 항목 안에 인라인 입력창을 연다.
+    window.prompt 는 모바일 웹뷰에서 막히는 경우가 있어 쓰지 않는다. */
+function openTitleEditor(li, id, trigger) {
+  const f = videos.get(id);
+  if (!f || !li) return;
+  const opened = li.querySelector('.title-edit');
+  if (opened) {
+    const i = opened.querySelector('input');
+    if (i) { i.focus(); i.select(); }
+    return;
+  }
+  const box = document.createElement('div');
+  box.className = 'title-edit';
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.className = 'title-edit-input';
+  input.maxLength = 60;
+  input.value = f.title;
+  input.autocomplete = 'off';
+  input.spellcheck = false;
+  input.setAttribute('aria-label', '새 영상 제목');
+  const save = document.createElement('button');
+  save.type = 'button'; save.className = 'title-save'; save.textContent = '저장';
+  const cancel = document.createElement('button');
+  cancel.type = 'button'; cancel.className = 'title-cancel'; cancel.textContent = '취소';
+  const note = document.createElement('p');
+  note.className = 'title-edit-note'; note.hidden = true; note.setAttribute('role', 'status');
+  box.append(input, save, cancel, note);
+  li.append(box);
+  if (trigger) trigger.setAttribute('aria-expanded', 'true');
+
+  const close = () => {
+    box.remove();
+    if (trigger) { trigger.setAttribute('aria-expanded', 'false'); trigger.focus(); }
+  };
+  const commit = async () => {
+    const t = input.value.replace(/\s+/g, ' ').trim();
+    if (!t) {
+      note.hidden = false; note.setAttribute('role', 'alert');
+      note.textContent = '제목을 입력해 주세요.';
+      input.focus();
+      return;
+    }
+    save.disabled = true; cancel.disabled = true; input.disabled = true;
+    save.textContent = '저장 중…';
+    note.hidden = false; note.setAttribute('role', 'status');
+    note.textContent = '제목을 저장하고 있어요…';
+    const res = await renameFilm(id, t);
+    if (res && res.ok) { close(); return; }  // refreshAll → 목록·3D 명판·칩이 새 제목으로 다시 그려진다
+    save.disabled = false; cancel.disabled = false; input.disabled = false;
+    save.textContent = '저장';
+    note.setAttribute('role', 'alert');
+    note.textContent = (res && res.message) || '제목을 저장하지 못했어요.';
+    input.focus();
+    input.select();
+  };
+  save.addEventListener('click', commit);
+  cancel.addEventListener('click', close);
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); commit(); }
+    else if (e.key === 'Escape') { e.preventDefault(); close(); }
+  });
+  setTimeout(() => { input.focus(); input.select(); }, 30);
+}
+
+/** 바뀐 제목을 3D 액자 명판·바로 보기 칩·시청 창·관리자 목록에 즉시 반영 */function applyRenamedTitle(id, title) {
+  const f = videos.get(id);
+  if (f) f.title = title;
+  if (currentFilm === id) $('filmTitle').textContent = title;
+  refreshAll();
+}
+
+/** 제목 저장 방식 — 기본 내장: 이 기기(localStorage) · Drive·YouTube: Apps Script(adminRenameVideo)
+    · 이 기기 저장(IndexedDB): 그 영상 기록 */
+async function renameFilm(id, title) {
+  const f = videos.get(id);
+  if (!f) return { ok: false, message: '영상을 찾지 못했어요.' };
+  const t = String(title || '').replace(/\s+/g, ' ').trim();
+  if (!t) return { ok: false, message: '제목을 입력해 주세요.' };
+  if (t === f.title) return { ok: true, title: t };
+
+  if (f.base) {
+    const def = BASE_VIDEOS.find((b) => b.id === id);
+    if (def && t === def.title) delete titleOverrides[id];
+    else titleOverrides[id] = t;
+    persistTitleOverrides();
+    applyRenamedTitle(id, t);
+    return { ok: true, title: t };
+  }
+
+  if (f.remote) {
+    const url = scriptUrl();
+    if (!url) return { ok: false, message: 'Apps Script 주소가 없어 제목을 저장하지 못했어요. 관리자 화면에서 주소를 먼저 저장해 주세요.' };
+    try {
+      const res = await fetchJson(url, {
+        method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action: 'adminRenameVideo', pin: ADMIN_PIN, id: f.driveId || id.replace(/^drive:/, ''), title: t }),
+      });
+      if (!res || res.ok !== true) throw new Error(res && res.message ? res.message : '저장하지 못했어요.');
+      const saved = String(res.title || '').replace(/\s+/g, ' ').trim() || t;
+      applyRenamedTitle(id, saved);
+      return { ok: true, title: saved };
+    } catch (e) {
+      let msg = (e && e.message ? e.message : '오류');
+      if (!/비밀번호/.test(msg)) {
+        msg += '\n\nApps Script에 새 Code.gs(v1.4.0)를 붙여 넣고 [배포 → 배포 관리 → 편집(연필) → 버전: 새 버전 → 배포]로 올렸는지 확인해 주세요.';
+      }
+      return { ok: false, message: msg };
+    }
+  }
+
+  /* 이 기기(IndexedDB)에만 저장된 영상 */
+  applyRenamedTitle(id, t);
+  try {
+    const row = await tx('readonly', (s) => s.get(id));
+    if (row) { row.title = t; await tx('readwrite', (s) => s.put(row)); }
+  } catch (e) { /* 기기 저장 실패해도 화면에는 반영 */ }
+  return { ok: true, title: t };
+}
+
+/* ───────────── 관리자: 전시 순서 바꾸기 (영상·사진) ───────────── */
+/** 순서 변경 결과를 목록 아래 상태줄에 보여준다 */
+function setOrderState(el, res, label) {
+  if (!el) return;
+  if (res && res.ok) {
+    el.textContent = res.local
+      ? label + ' 순서를 이 기기에 저장했어요. Apps Script v1.4.0을 배포하면 모든 교직원 화면에도 같은 순서로 보여요.'
+      : label + ' 순서를 저장했어요. 모든 교직원 화면에 같은 순서로 보여요.';
+  } else {
+    el.textContent = label + ' 순서를 서버에 저장하지 못했어요'
+      + (res && res.message ? ' (' + res.message + ')' : '') + ' — 이 기기에서는 바뀐 순서로 보여요.';
+  }
+}
+
+/** 영상을 한 칸 앞(–1)/뒤(+1)으로 옮기고 화면·서버에 반영 */
+function moveFilm(id, dir) {
+  const i = order.indexOf(id);
+  const j = i + dir;
+  if (i < 0 || j < 0 || j >= order.length) return;
+  const tmp = order[i]; order[i] = order[j]; order[j] = tmp;
+  refreshAll();
+  saveVideoOrder().then((res) => setOrderState($('orderState'), res, '영상'));
+}
+
+/** 영상 순서 서버 저장(adminReorder) + 이 기기 순서 저장 */
+async function saveVideoOrder() {
+  saveOrderIds(ORDER_KEY, [...order]);
+  const ids = order.map((id) => videos.get(id)).filter((f) => f && f.remote)
+    .map((f) => f.driveId || String(f.id).replace(/^drive:/, ''));
+  const url = scriptUrl();
+  if (!url || !ids.length) return { ok: true, local: true };
+  try {
+    const res = await fetchJson(url, {
+      method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: 'adminReorder', pin: ADMIN_PIN, kind: 'video', ids }),
+    });
+    if (!res || res.ok !== true) throw new Error(res && res.message ? res.message : '순서를 저장하지 못했어요.');
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, message: e && e.message ? e.message : '오류' };
+  }
+}
+
+/** 사진을 한 칸 앞(–1)/뒤(+1)으로 옮기고 갤러리·서버에 반영 */
+function movePhoto(id, dir) {
+  const i = photos.findIndex((p) => p.id === id);
+  const j = i + dir;
+  if (i < 0 || j < 0 || j >= photos.length) return;
+  const tmp = photos[i]; photos[i] = photos[j]; photos[j] = tmp;
+  syncGallery();   // 3D 갤러리 액자 순서 + 관리자 목록 갱신
+  savePhotoOrder().then((res) => setOrderState($('photoOrderState'), res, '사진'));
+}
+
+/** 사진 순서 서버 저장(adminReorder kind:'photo') + 이 기기 순서 저장 */
+async function savePhotoOrder() {
+  saveOrderIds(PHOTO_ORDER_KEY, photos.map((p) => p.id));
+  const ids = photos.filter((p) => p.driveId).map((p) => p.driveId);
+  const url = scriptUrl();
+  if (!url || !ids.length) return { ok: true, local: true };
+  try {
+    const res = await fetchJson(url, {
+      method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: 'adminReorder', pin: ADMIN_PIN, kind: 'photo', ids }),
+    });
+    if (!res || res.ok !== true) throw new Error(res && res.message ? res.message : '순서를 저장하지 못했어요.');
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, message: e && e.message ? e.message : '오류' };
+  }
+}
+
 /* 숨겼던 기본 영상을 원래 순서로 되살린다 */
 function restoreHiddenBase() {
   if (hiddenBase.size === 0) return;
   const rest = order.filter((id) => !BASE_VIDEOS.some((b) => b.id === id));
   order.length = 0;
   for (const b of BASE_VIDEOS) {
-    if (!videos.has(b.id)) videos.set(b.id, { ...b });
+    if (!videos.has(b.id)) videos.set(b.id, baseFilm(b));
     order.push(b.id);
   }
   for (const id of rest) order.push(id);

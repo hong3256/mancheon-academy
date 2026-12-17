@@ -2106,12 +2106,17 @@ export function createAcademyScene(container, opts = {}) {
   /* ────────────────────────── 아바타 (4방향 빌보드 캐릭터) ────────────────────────── */
   let avatarRoot = null, avatarParts = null, avatarGender = '';
   let badgeCanvas = null, badgeTex = null;
+  let backTagCanvas = null, backTagTex = null;   // 등에 붙는 이름표(런닝맨 스타일)
 
   // 4방향 투명 PNG — 원본 416×1024를 가로 512px(512×1260)로 키우고 몸통 축을 중앙에 맞춰 저장
   const CHAR_H = 1.84;                        // 텍스처 캔버스 전체(세로 1260px)의 월드 높이(m)
   const CHAR_W = CHAR_H * (512 / 1260);       // ≈ 0.748m (모든 방향 동일 비율 → 찌그러짐 없음)
   const CHAR_FOOT_PAD = (33 / 1260) * CHAR_H; // 캔버스 아래 여백 — 발끝이 정확히 바닥(y=0)에 닿도록
   const CHAR_VIEWS = ['front', 'back', 'left', 'right'];
+  const CHAR_TEX_H = 1260;                    // 캐릭터 텍스처 세로 픽셀(512×1260)
+  const BACK_TAG_ROW = 452;                   // 뒷모습 텍스처에서 등 한가운데 높이(어깨선 372 ~ 허리 790)                   // 뒷모습 텍스처에서 등 한가운데 높이(어개선 372 ~ 허리 790)
+  const BACK_TAG_W = 0.30;                    // 월드 폭(m) — 몸통 폭(0.41~0.53m) 안에 들어가는 패치 크기
+  const BACK_TAG_H = BACK_TAG_W * (196 / 512); // 캔버스 비율 그대로
   const charTextures = { boy: {}, girl: {} };
   {
     const loader = new THREE.TextureLoader();
@@ -2148,6 +2153,62 @@ export function createAcademyScene(container, opts = {}) {
     const pair = loadWalkFrames(gkey, view);
     const t = pair[step - 1];
     return t && t.image ? t : null;      // 아직 안 왔으면 null → 차렷 이미지 유지
+  }
+
+  /** 캐릭터 텍스처의 픽셀 행(row) → sway 로컬 y(m). mesh 중심이 (CHAR_H/2 - CHAR_FOOT_PAD - 0.92) */
+  function charRowY(row) {
+    return (CHAR_H / 2 - CHAR_FOOT_PAD - 0.92) + (0.5 - row / CHAR_TEX_H) * CHAR_H;
+  }
+
+  /* 등 이름표 — SBS 런닝맨 스타일: 흰 직사각 패치 + 진한 테두리 + 굵은 검정 이름, 살짝 뜬 그림자 */
+  function drawBackTag(name) {
+    if (!backTagCanvas) return;
+    const g = backTagCanvas.getContext('2d');
+    const W = backTagCanvas.width, H = backTagCanvas.height;
+    g.clearRect(0, 0, W, H);
+
+    /* 그림자 — 옷에 붙은 패치가 살짝 떠 보이도록 */
+    g.save();
+    g.shadowColor = 'rgba(0,0,0,0.55)';
+    g.shadowBlur = 16;
+    g.shadowOffsetY = 9;
+    g.fillStyle = '#171717';
+    roundRect(g, 12, 6, W - 24, H - 26, 24);
+    g.fill();
+    g.restore();
+
+    /* 진한 테두리(검정) + 흰 천 패치 (테두리 안쪽에 위 밝고 아래 어두운 원단 느낌) */
+    g.fillStyle = '#141414';
+    roundRect(g, 8, 4, W - 16, H - 22, 24);
+    g.fill();
+    const grad = g.createLinearGradient(0, 14, 0, H - 28);
+    grad.addColorStop(0, '#ffffff');
+    grad.addColorStop(0.45, '#f6f7f7');
+    grad.addColorStop(1, '#dfe3e5');
+    g.fillStyle = grad;
+    roundRect(g, 22, 18, W - 44, H - 46, 14);
+    g.fill();
+    /* 위쪽 밝은 실밥 · 아래쪽 그림자로 살짝 입체감 */
+    g.strokeStyle = 'rgba(255,255,255,0.85)';
+    g.lineWidth = 3;
+    g.beginPath();
+    g.moveTo(34, 24); g.lineTo(W - 34, 24);
+    g.stroke();
+    g.strokeStyle = 'rgba(0,0,0,0.16)';
+    g.lineWidth = 3;
+    g.beginPath();
+    g.moveTo(34, H - 34); g.lineTo(W - 34, H - 34);
+    g.stroke();
+
+    const label = (String(name || '').replace(/\s+/g, ' ').trim() || '교직원').slice(0, 8);
+    let size = 96;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    do { g.font = `900 ${size}px "Malgun Gothic","Apple SD Gothic Neo",sans-serif`; size -= 4; }
+    while (g.measureText(label).width > W - 92 && size > 34);
+    g.fillStyle = '#111111';
+    g.fillText(label, W / 2, 18 + (H - 46) / 2 + 2);
+    if (backTagTex) backTagTex.needsUpdate = true;
   }
 
   function drawBadge(name, job) {
@@ -2203,6 +2264,19 @@ export function createAcademyScene(container, opts = {}) {
     badge.renderOrder = 3;
     sway.add(badge);
 
+    /* 등 이름표 (뒷모습 전용) — 빌보드 평면 위에서 몸보다 살짝 카메라 쪽으로 띄운다 */
+    if (!backTagCanvas) {
+      backTagCanvas = makeCanvas(512, 196);
+      backTagTex = canvasTex(backTagCanvas, { aniso });
+    }
+    drawBackTag(name);
+    const tagMat = new THREE.MeshBasicMaterial({ map: backTagTex, transparent: true, depthWrite: false, toneMapped: false });
+    const backTag = new THREE.Mesh(new THREE.PlaneGeometry(BACK_TAG_W, BACK_TAG_H), tagMat);
+    backTag.position.set(0, charRowY(BACK_TAG_ROW), 0.006);
+    backTag.renderOrder = 4;
+    backTag.visible = false;   // 정면·엄모습에서는 숨김 (setCharView 가 켜고 끔)
+    sway.add(backTag);
+
     // 바닥 타원 그림자 (기존 유지 · 빌보드/바운스와 무관하게 바닥에 고정)
     const blob = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.62), new THREE.MeshBasicMaterial({ map: blobMap, transparent: true, depthWrite: false, toneMapped: false }));
     blob.rotation.x = -Math.PI / 2;
@@ -2210,7 +2284,7 @@ export function createAcademyScene(container, opts = {}) {
     blob.renderOrder = 1;
     root.add(blob);
 
-    return { root, billboard, bob, sway, mesh, mat, badge, blob, gkey, view: 'front', step: 0 };
+    return { root, billboard, bob, sway, mesh, mat, badge, backTag, tagMat, blob, gkey, view: 'front', step: 0 };
   }
 
   // 카메라가 캐릭터 정면에서 얼마나 돌아가 있는지(rel)에 따라 4방향 텍스처 선택
@@ -2224,12 +2298,20 @@ export function createAcademyScene(container, opts = {}) {
     return a > 0 ? 'left' : 'right';
   }
 
+  /** 뒷모습일 때: 머리 위 이름표를 숨기고 등 중앙 이름표를 보여준다. 정면·엄모습은 반대. */
+  function applyViewDecor(p, view) {
+    const back = view === 'back';
+    if (p.badge) p.badge.visible = !back;
+    if (p.backTag) p.backTag.visible = back;
+  }
+
   function setCharView(p, view) {
     if (p.view === view) return;
     p.view = view;
     p.mat.map = charTextures[p.gkey][view];
     p.mat.needsUpdate = true;
     p.step = 0;
+    applyViewDecor(p, view);
   }
 
   // 0 = 차렷 · 1 = 왼발 들기(_w1) · 2 = 오른발 들기(_w2)
@@ -2262,6 +2344,7 @@ export function createAcademyScene(container, opts = {}) {
       scene.add(avatarRoot);
     } else {
       drawBadge(profile.name, profile.job || '행정직');
+      drawBackTag(profile.name);   // 이름을 바꾸면 등 이름표도 즉시 새 이름으로
     }
     if (avatarParts) for (const v of CHAR_VIEWS) loadWalkFrames(avatarParts.gkey, v);   // 걷기 프레임 미리 받아 두기
     if (avatarRoot) avatarRoot.position.set(state.x, 0, state.z);
@@ -2327,6 +2410,7 @@ export function createAcademyScene(container, opts = {}) {
     if (avatarParts) {
       if (avatarParts.mat && avatarParts.mat.color) avatarParts.mat.color.setScalar(lerp(1, 0.72, t));
       if (avatarParts.badge && avatarParts.badge.material && avatarParts.badge.material.color) avatarParts.badge.material.color.setScalar(lerp(1, 0.85, t));
+      if (avatarParts.backTag && avatarParts.backTag.material && avatarParts.backTag.material.color) avatarParts.backTag.material.color.setScalar(lerp(1, 0.88, t));
     }
 
     // 표준 재질의 환경 반사광(RoomEnvironment)도 밤에는 줄여 벽·바닥이 어둑해지게
@@ -2901,6 +2985,13 @@ export function createAcademyScene(container, opts = {}) {
       return { x: r.left + (v.x * 0.5 + 0.5) * r.width, y: r.top + (-v.y * 0.5 + 0.5) * r.height, visible: v.z < 1 && Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1 };
     },
     syncPosters,
+    /* 진단용: 복도 액자(포스터)에 걸린 제목 — 제목 수정이 3D 명판까지 반영했는지 확인할 때 쓴다 */
+    getPosterTitles() {
+      return posterOrder.map((id) => {
+        const p = posterById.get(id);
+        return { id, title: (p && p.title) || '', dataTitle: (p && p.data && p.data.title) || '' };
+      });
+    },
     setWatched,
     setHold,
     setHold2D,
@@ -3046,6 +3137,8 @@ export function createAcademyScene(container, opts = {}) {
         webgl: !!renderer.getContext(), gender: avatarGender, contextLostCount,
         yaw: state.yaw, posterLook: state.posterLook, walkAmt: state.walkAmt, view: avatarParts?.view || '',
         step: avatarParts?.step || 0,
+        badgeVisible: !!avatarParts?.badge?.visible,
+        backTagVisible: !!avatarParts?.backTag?.visible,
         art: artOrder.map((id) => {
           const e = artById.get(id);
           return { id, title: e?.title || '', x: Math.round((e?.x || 0) * 100) / 100,
