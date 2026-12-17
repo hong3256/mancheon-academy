@@ -1,5 +1,5 @@
 /* 만천초 교육시청 & 갤러리 — UI · 영상 시청 · 관리자 · Drive 연동 */
-import { createAcademyScene } from './scene3d.js?v=20261217j';
+import { createAcademyScene } from './scene3d.js?v=20261217k';
 
 const $ = (id) => document.getElementById(id);
 
@@ -2350,6 +2350,7 @@ async function renameFilm(id, title) {
     else titleOverrides[id] = t;
     persistTitleOverrides();
     applyRenamedTitle(id, t);
+    showAdminToast('✅ 제목을 "' + t + '"(으)로 저장했어요.');
     return { ok: true, title: t };
   }
 
@@ -2364,6 +2365,7 @@ async function renameFilm(id, title) {
       if (!res || res.ok !== true) throw new Error(res && res.message ? res.message : '저장하지 못했어요.');
       const saved = String(res.title || '').replace(/\s+/g, ' ').trim() || t;
       applyRenamedTitle(id, saved);
+      showAdminToast('✅ 제목을 "' + saved + '"(으)로 저장했어요.');
       return { ok: true, title: saved };
     } catch (e) {
       let msg = (e && e.message ? e.message : '오류');
@@ -2384,18 +2386,56 @@ async function renameFilm(id, title) {
 }
 
 /* ───────────── 관리자: 전시 순서 바꾸기 (영상·사진) ───────────── */
+let adminToastTimer = 0;
+function showAdminToast(msg) {
+  const el = $('adminToast');
+  if (!el || !msg) return;
+  el.textContent = msg;
+  el.hidden = false;
+  clearTimeout(adminToastTimer);
+  adminToastTimer = setTimeout(() => { el.hidden = true; }, 2600);
+}
+
 /** 순서 변경 결과를 목록 아래 상태줄에 보여준다 */
 function setOrderState(el, res, label) {
   if (!el) return;
   if (res && res.ok) {
+    el.classList.add('order-state-ok');
     el.textContent = res.local
-      ? label + ' 순서를 이 기기에 저장했어요. Apps Script v1.4.0을 배포하면 모든 교직원 화면에도 같은 순서로 보여요.'
-      : label + ' 순서를 저장했어요. 모든 교직원 화면에 같은 순서로 보여요.';
+      ? '✅ ' + label + ' 순서를 이 기기에 저장했어요. Apps Script v1.4.0을 배포하면 모든 교직원 화면에도 같은 순서로 보여요.'
+      : '✅ ' + label + ' 순서를 저장했어요. 모든 교직원 화면에 같은 순서로 보여요.';
+    showAdminToast('✅ ' + label + ' 순서가 저장됐어요.');
   } else {
+    el.classList.remove('order-state-ok');
     el.textContent = label + ' 순서를 서버에 저장하지 못했어요'
       + (res && res.message ? ' (' + res.message + ')' : '') + ' — 이 기기에서는 바뀐 순서로 보여요.';
   }
 }
+
+$('adminDoneBtn')?.addEventListener('click', async () => {
+  const btn = $('adminDoneBtn');
+  const st = $('adminDoneState');
+  if (btn) { btn.disabled = true; btn.textContent = '저장 중…'; }
+  try {
+    const [vr, pr] = await Promise.all([saveVideoOrder(), savePhotoOrder()]);
+    if (vr && vr.ok) setOrderState($('orderState'), vr, '영상');
+    if (pr && pr.ok) setOrderState($('photoOrderState'), pr, '사진');
+    const allOk = (!vr || vr.ok) && (!pr || pr.ok);
+    if (st) {
+      st.hidden = false;
+      st.textContent = allOk
+        ? '✅ 저장 완료! 모든 변경사항이 반영됐습니다.'
+        : '⚠️ 이 기기에는 저장됐지만 일부 서버 저장에 실패했어요.';
+    }
+    showAdminToast(allOk ? '✅ 저장 완료! 모든 변경사항이 반영됐습니다.' : '⚠️ 일부 항목은 이 기기에만 저장됐어요.');
+    setTimeout(() => {
+      if (st) st.hidden = true;
+      $('admin')?.close();
+    }, 750);
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '✅ 저장 완료'; }
+  }
+});
 
 /** 영상을 한 칸 앞(–1)/뒤(+1)으로 옮기고 화면·서버에 반영 */
 function moveFilm(id, dir) {

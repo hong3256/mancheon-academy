@@ -514,6 +514,34 @@ button.danger:hover { background: #fbe4e0; }
 
 .noscript { position: fixed; inset: 0; display: grid; place-items: center; background: #f4f0e4; font-weight: 700; z-index: 200; padding: 20px; text-align: center; }
 
+/* 관리자 저장 완료 버튼 & 상태 알림 */
+.admin-toast {
+  position: sticky; top: 0; z-index: 5;
+  margin: 0 0 10px; padding: 10px 14px; border-radius: 12px;
+  background: #ecfdf5; border: 1.5px solid #34d399; color: #065f46;
+  font-size: 13px; font-weight: 800; text-align: center;
+  box-shadow: 0 6px 18px rgba(6, 95, 70, 0.14);
+}
+.admin-save-banner, .order-state-ok {
+  margin: 8px 0 0; padding: 9px 12px; border-radius: 10px;
+  background: #ecfdf5; border: 1px solid #6ee7b7; color: #065f46 !important;
+  font-size: 12.5px; font-weight: 700;
+}
+.admin-footer {
+  position: sticky; bottom: -16px; z-index: 4;
+  margin-top: 14px; padding: 12px 0 4px;
+  background: linear-gradient(180deg, rgba(253, 250, 242, 0.72), #fdfaf2 28%);
+  border-top: 1px solid #e7e0cf;
+}
+.admin-done-btn {
+  width: 100%; padding: 12px 16px; border: 0; border-radius: 12px;
+  background: #1d4a3e; color: #fff; font-size: 14.5px; font-weight: 800;
+  cursor: pointer; transition: background 0.15s, transform 0.1s;
+}
+.admin-done-btn:hover { background: #163a30; }
+.admin-done-btn:active { transform: translateY(1px); }
+.admin-done-btn:disabled { opacity: 0.65; cursor: default; }
+
 /* ───────────── 반응형 ───────────── */
 @media (max-width: 820px), (pointer: coarse) {
   .dpad { display: grid; }
