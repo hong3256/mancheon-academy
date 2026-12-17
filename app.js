@@ -1,5 +1,5 @@
 /* 만천초 교육시청 & 갤러리 — UI · 영상 시청 · 관리자 · Drive 연동 */
-import { createAcademyScene } from './scene3d.js?v=20261217q';
+import { createAcademyScene } from './scene3d.js?v=20261217r';
 
 const $ = (id) => document.getElementById(id);
 
@@ -1431,8 +1431,12 @@ function addRemoteVideo(v) {
     }
     return 'exists';
   }
-  // 기본 내장 3편과 파일명 또는 제목이 같으면 중복으로 제외
-  if (BASE_KEYS.has(normKey(fileName)) || BASE_KEYS.has(normKey(title))) return 'dup';
+  // 기본 내장 3편과 파일명 또는 제목이 같으면 중복으로 제외 (단, Drive ID는 순서 동기화를 위해 연결)
+  if (BASE_KEYS.has(normKey(fileName)) || BASE_KEYS.has(normKey(title))) {
+    const match = BASE_VIDEOS.find((b) => normKey(b.fileName) === normKey(fileName) || normKey(b.title) === normKey(title));
+    if (match && videos.has(match.id)) videos.get(match.id).driveId = driveId;
+    return 'dup';
+  }
   // 이미 같은 제목의 영상이 있으면 중복 제외
   for (const f of videos.values()) if (normKey(f.title) === normKey(title)) return 'dup';
   if (order.length >= MAX_FILMS) return 'full';
@@ -1485,7 +1489,12 @@ function applyServerListData(res, url) {
   for (const v of list) {
     const did = v && (v.driveFileId || v.id);
     if (!did) continue;
-    const vid = 'drive:' + did;
+    let vid = 'drive:' + did;
+    if (!videos.has(vid)) {
+      for (const [k, f] of videos.entries()) {
+        if (f && f.driveId === did) { vid = k; break; }
+      }
+    }
     if (videos.has(vid) && !serverIds.includes(vid)) serverIds.push(vid);
   }
   if (serverIds.length) {
@@ -2534,7 +2543,7 @@ function moveFilm(id, dir) {
 /** 영상 순서 서버 저장(adminReorder) + 이 기기 순서 저장 */
 async function saveVideoOrder() {
   saveOrderIds(ORDER_KEY, [...order]);
-  const ids = order.map((id) => videos.get(id)).filter((f) => f && f.remote)
+  const ids = order.map((id) => videos.get(id)).filter((f) => f && (f.driveId || f.remote))
     .map((f) => f.driveId || String(f.id).replace(/^drive:/, ''));
   const url = scriptUrl();
   if (!url || !ids.length) return { ok: true, local: true };
