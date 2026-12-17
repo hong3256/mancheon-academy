@@ -6,7 +6,7 @@
 <title>만천초등학교</title>
 <meta name="description" content="만천초 교육시청 & 갤러리 — 3D 가상 복도를 걸으며 교육영상을 시청하고 반대편 사진 갤러리도 감상할 수 있는 공간">
 <link rel="icon" href="./assets/mancheon-logo-favicon.png">
-<link rel="stylesheet" href="./style.css?v=20261217g">
+<link rel="stylesheet" href="./style.css?v=20261217h">
 <script type="importmap">
 {
   "imports": {
@@ -76,8 +76,10 @@
     </div>
 
     <div class="chips-bar">
-      <span class="chips-label">포스터 바로 보기</span>
-      <div class="chips" id="chips" role="group" aria-label="교육영상 포스터 바로 보기"></div>
+      <span class="chips-label">영상 바로 보기</span>
+      <button type="button" class="chips-nav" id="chipsPrev" aria-label="왼쪽으로 이동" hidden>◀</button>
+      <div class="chips" id="chips" role="group" aria-label="교육영상 바로 보기"></div>
+      <button type="button" class="chips-nav" id="chipsNext" aria-label="오른쪽으로 이동" hidden>▶</button>
     </div>
   </main>
 </div>
@@ -340,6 +342,6 @@
 </dialog>
 
 <noscript><div class="noscript">JavaScript를 켜야 3D 영상 교육원을 이용할 수 있습니다.</div></noscript>
-<script type="module" src="./app.js?v=20261217g"></script>
+<script type="module" src="./app.js?v=20261217h"></script>
 </body>
 </html>

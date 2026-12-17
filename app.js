@@ -1,5 +1,5 @@
 /* 만천초 교육시청 & 갤러리 — UI · 영상 시청 · 관리자 · Drive 연동 */
-import { createAcademyScene } from './scene3d.js?v=20261217g';
+import { createAcademyScene } from './scene3d.js?v=20261217h';
 
 const $ = (id) => document.getElementById(id);
 
@@ -214,6 +214,17 @@ function refreshScenePosters() {
     };
   }));
 }
+function updateChipsNav() {
+  const prevBtn = $('chipsPrev'), nextBtn = $('chipsNext');
+  if (!prevBtn || !nextBtn || !chipsEl) return;
+  const overflow = chipsEl.scrollWidth > chipsEl.clientWidth + 4;
+  prevBtn.hidden = !overflow;
+  nextBtn.hidden = !overflow;
+  if (overflow) {
+    prevBtn.disabled = chipsEl.scrollLeft <= 2;
+    nextBtn.disabled = chipsEl.scrollLeft + chipsEl.clientWidth >= chipsEl.scrollWidth - 2;
+  }
+}
 function renderChips() {
   chipsEl.replaceChildren();
   for (const id of order) {
@@ -235,7 +246,12 @@ function renderChips() {
     b.addEventListener('click', () => openFilm(id));
     chipsEl.append(b);
   }
+  requestAnimationFrame(updateChipsNav);
 }
+if (chipsEl) chipsEl.addEventListener('scroll', updateChipsNav, { passive: true });
+window.addEventListener('resize', updateChipsNav);
+$('chipsPrev')?.addEventListener('click', () => chipsEl?.scrollBy({ left: -240, behavior: 'smooth' }));
+$('chipsNext')?.addEventListener('click', () => chipsEl?.scrollBy({ left: 240, behavior: 'smooth' }));
 function updateBadge() {
   const done = order.filter((id) => watched[id]).length;
   badge.textContent = `${order.length}편 중 ${done}편 시청`;

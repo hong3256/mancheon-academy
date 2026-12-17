@@ -131,8 +131,24 @@ button:focus-visible, input:focus-visible, a:focus-visible {
   box-shadow: 0 10px 28px rgba(25, 45, 36, 0.2);
 }
 .chips-label { font-size: 11px; font-weight: 800; color: #82714e; letter-spacing: 0.03em; white-space: nowrap; }
-.chips { display: flex; gap: 7px; overflow-x: auto; scrollbar-width: none; padding: 2px; flex: 1 1 auto; }
-.chips::-webkit-scrollbar { display: none; }
+.chips {
+  display: flex; gap: 7px; overflow-x: auto; padding: 2px 2px 5px; flex: 1 1 auto; min-width: 0;
+  scroll-behavior: smooth; scrollbar-width: thin; scrollbar-color: rgba(130, 113, 78, 0.5) transparent;
+}
+.chips::-webkit-scrollbar { height: 5px; }
+.chips::-webkit-scrollbar-track { background: transparent; }
+.chips::-webkit-scrollbar-thumb { background: rgba(130, 113, 78, 0.45); border-radius: 999px; }
+.chips::-webkit-scrollbar-thumb:hover { background: rgba(130, 113, 78, 0.72); }
+.chips-nav {
+  flex: 0 0 auto; width: 28px; height: 28px; border-radius: 999px;
+  border: 1px solid #cdc4ac; background: #fffdf7; color: #2b463c;
+  font-size: 11px; font-weight: 800; line-height: 1; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+  transition: background 0.15s, border-color 0.15s, opacity 0.15s;
+}
+.chips-nav:hover:not(:disabled) { background: #f4efdf; border-color: #a99b79; }
+.chips-nav:disabled { opacity: 0.35; cursor: default; }
+.chips-nav[hidden] { display: none; }
 .film-chip {
   flex: 0 0 auto; display: inline-flex; align-items: center; gap: 7px;
   padding: 8px 13px; border-radius: 999px;
