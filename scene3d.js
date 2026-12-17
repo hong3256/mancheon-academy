@@ -331,7 +331,8 @@ export function createAcademyScene(container, opts = {}) {
   sun.shadow.camera.left = -24; sun.shadow.camera.right = 24;
   sun.shadow.camera.top = 10; sun.shadow.camera.bottom = -10;
   sun.shadow.camera.near = 0.5; sun.shadow.camera.far = 40;
-  sun.shadow.bias = -0.0004;
+  sun.shadow.bias = -0.0012;
+  sun.shadow.normalBias = 0.02;
   sun.shadow.normalBias = 0.025;
   scene.add(sun, sun.target);
 
@@ -1425,7 +1426,7 @@ export function createAcademyScene(container, opts = {}) {
     const matMat = new THREE.MeshStandardMaterial({ color: 0xfbf6ea, roughness: 0.92, envMapIntensity: 0.12 });
 
     const frame = new THREE.Mesh(new THREE.BoxGeometry(2.0, 1.48, 0.09), matFrame);
-    frame.castShadow = true; frame.receiveShadow = true; grp.add(frame);
+    frame.castShadow = true; frame.receiveShadow = false; grp.add(frame);
     const fillet = new THREE.Mesh(new THREE.BoxGeometry(1.88, 1.36, 0.094), matGold);
     grp.add(fillet);
     const matBoard = new THREE.Mesh(new THREE.BoxGeometry(1.80, 1.28, 0.02), matMat);
@@ -1560,7 +1561,7 @@ export function createAcademyScene(container, opts = {}) {
         p.baseScale = 1;
         p.stationX = clamp(px - 1.25, -13.6, 12.6);
         p.grp.scale.setScalar(1);
-        p.grp.position.set(px, POSTER_Y, WALL_FRONT + 0.06);
+        p.grp.position.set(px, POSTER_Y, WALL_FRONT + 0.075);
       });
       syncSpotlights(true);
       markNearSuppressed();
@@ -1596,7 +1597,7 @@ export function createAcademyScene(container, opts = {}) {
         p.baseScale = scale;
         p.stationX = clamp(x - 1.25, -13.6, 12.6);
         p.grp.scale.setScalar(scale);
-        p.grp.position.set(x, y, WALL_FRONT + 0.06);
+        p.grp.position.set(x, y, WALL_FRONT + 0.075);
       }
     }
     syncSpotlights(true);
