@@ -1,5 +1,5 @@
 /* 만천초 교육시청 & 갤러리 — UI · 영상 시청 · 관리자 · Drive 연동 */
-import { createAcademyScene } from './scene3d.js?v=20261217p';
+import { createAcademyScene } from './scene3d.js?v=20261217q';
 
 const $ = (id) => document.getElementById(id);
 
@@ -1454,6 +1454,68 @@ function addRemoteVideo(v) {
   return 'added';
 }
 
+const LIST_CACHE_KEY = 'mancheon-academy-list-cache-v1'; // 마지막 서버 목록 캐시 (첫 화면 깜빡임 방지)
+
+function saveListCache(res) {
+  try {
+    if (!res || res.ok !== true) return;
+    const slimVideos = (Array.isArray(res.videos) ? res.videos : []).map((v) => {
+      const p = String(v.posterDataUrl || '');
+      return { ...v, posterDataUrl: p.length > 2048 ? '' : p };
+    });
+    localStorage.setItem(LIST_CACHE_KEY, JSON.stringify({
+      videos: slimVideos,
+      photos: Array.isArray(res.photos) ? res.photos : [],
+      audios: Array.isArray(res.audios) ? res.audios : null,
+    }));
+  } catch (e) { /* ignore */ }
+}
+
+function applyServerListData(res, url) {
+  const list = Array.isArray(res.videos) ? res.videos : [];
+  let added = 0, dup = 0;
+  for (const v of list) {
+    const r = addRemoteVideo(v);
+    if (r === 'added') added++;
+    else if (r === 'dup') dup++;
+  }
+  serverVideoCount = list.length;
+  /* 서버(컴퓨터에서 저장한 순서)를 최우선으로 적용하고, 기기 localStorage도 서버 순서에 맞춘다 */
+  const serverIds = [];
+  for (const v of list) {
+    const did = v && (v.driveFileId || v.id);
+    if (!did) continue;
+    const vid = 'drive:' + did;
+    if (videos.has(vid) && !serverIds.includes(vid)) serverIds.push(vid);
+  }
+  if (serverIds.length) {
+    const rest = order.filter((id) => !serverIds.includes(id));
+    order.length = 0;
+    for (const id of serverIds) order.push(id);
+    for (const id of rest) order.push(id);
+    saveOrderIds(ORDER_KEY, [...order]);
+  } else {
+    applySavedVideoOrder();
+  }
+  if (Array.isArray(res.photos)) mergeServerPhotos(res.photos);
+  jbAdoptListResponse(url, res);
+  return { list, added, dup };
+}
+
+function restoreListCache() {
+  try {
+    const raw = localStorage.getItem(LIST_CACHE_KEY);
+    if (!raw) return false;
+    const cached = JSON.parse(raw);
+    if (!cached || typeof cached !== 'object') return false;
+    if (Array.isArray(cached.videos) && cached.videos.length) {
+      applyServerListData({ ok: true, ...cached }, scriptUrl());
+      return true;
+    }
+  } catch (e) { /* ignore */ }
+  return false;
+}
+
 async function loadServerList(quiet) {
   const url = scriptUrl();
   if (!url) {
@@ -1468,33 +1530,8 @@ async function loadServerList(quiet) {
   try {
     const res = await fetchJson(url + (url.includes('?') ? '&' : '?') + 'action=list');
     if (!res || res.ok !== true) throw new Error(res && res.message ? res.message : '목록을 불러오지 못했어요.');
-    const list = Array.isArray(res.videos) ? res.videos : [];
-    let added = 0, dup = 0;
-    for (const v of list) {
-      const r = addRemoteVideo(v);
-      if (r === 'added') added++;
-      else if (r === 'dup') dup++;
-    }
-    serverVideoCount = list.length;
-    /* 서버(컴퓨터에서 저장한 순서)를 최우선으로 적용하고, 기기 localStorage도 서버 순서에 맞춘다 */
-    const serverIds = [];
-    for (const v of list) {
-      const did = v && (v.driveFileId || v.id);
-      if (!did) continue;
-      const vid = 'drive:' + did;
-      if (videos.has(vid) && !serverIds.includes(vid)) serverIds.push(vid);
-    }
-    if (serverIds.length) {
-      const rest = order.filter((id) => !serverIds.includes(id));
-      order.length = 0;
-      for (const id of serverIds) order.push(id);
-      for (const id of rest) order.push(id);
-      saveOrderIds(ORDER_KEY, [...order]);
-    } else {
-      applySavedVideoOrder();
-    }
-    if (Array.isArray(res.photos)) mergeServerPhotos(res.photos);
-    jbAdoptListResponse(url, res);
+    const { list, added, dup } = applyServerListData(res, url);
+    saveListCache(res);
     setServer(`서버 연결됨 · Drive 영상 ${list.length}편 확인` +
       (added ? ` · 새로 전시한 영상 ${added}편` : '') +
       (dup ? ` · 기본 3편과 겹쳐 제외 ${dup}편` : ''));
@@ -2669,6 +2706,7 @@ if (state.profile.name) {
 } else {
   openEntry(false);
 }
+restoreListCache();
 bootScene();
 renderChips();
 updateBadge();
