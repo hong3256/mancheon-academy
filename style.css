@@ -145,6 +145,7 @@ button:focus-visible, input:focus-visible, a:focus-visible {
 .film-chip .dot { width: 7px; height: 7px; border-radius: 50%; background: #c9b993; flex: 0 0 auto; }
 .film-chip.done { background: #e8f4ea; border-color: #9ac2a2; color: #1e5c43; }
 .film-chip.done .dot { background: #2f8a60; }
+.film-chip .circ-tag { color: #1d4ed8; font-weight: 800; }
 
 /* 시점 회전 버튼 */
 .cam-bar {
