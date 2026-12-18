@@ -1324,15 +1324,28 @@ export function createAcademyScene(container, opts = {}) {
     if (film.poster) urls.push(film.poster);
     if (film.posterFallback && film.posterFallback !== film.poster) urls.push(film.posterFallback);
     entry.posterSrc = film.poster || film.posterFallback || '';
+    entry.photoLoading = true;
+    entry.photoFailed = false;
+    /* 사진을 12초 동안 받지 못하면 '불러오는 중' 대신 제목·▶ 인화지로 바꿔 둔다
+       (영원히 로딩 중인 것처럼 보이지 않게). 사진이 늦게라도 오면 그때 사진으로 바뀐다. */
+    clearTimeout(entry.photoTimer);
+    entry.photoTimer = setTimeout(() => {
+      if (entry.texLoaded || posterById.get(film.id) !== entry) return;
+      entry.photoFailed = true;
+      drawPosterPrint(entry, film);
+      if (entry.printTex) entry.printTex.needsUpdate = true;
+    }, 12000);
     const tryAt = (i) => {
       if (i >= urls.length) return;
       loadImage(urls[i]).then((img) => {
         if (posterById.get(film.id) !== entry) return;          // 그 사이 액자가 바뀌었으면 무시
         if (!img) { tryAt(i + 1); return; }
         entry.photoImg = img;
+        entry.texLoaded = true;
+        entry.photoFailed = false;
+        clearTimeout(entry.photoTimer);
         drawPosterPrint(entry, film);
         if (entry.printTex) entry.printTex.needsUpdate = true;   // 사진은 이때 딱 한 번만 GPU로 올린다
-        entry.texLoaded = true;
       });
     };
     tryAt(0);
@@ -1413,10 +1426,12 @@ export function createAcademyScene(container, opts = {}) {
       g.beginPath(); g.arc(cx, cy - 34, 66, 0, Math.PI * 2); g.fill();
       g.fillStyle = '#1f5b48';
       g.beginPath(); g.moveTo(cx - 21, cy - 71); g.lineTo(cx + 38, cy - 34); g.lineTo(cx - 21, cy + 3); g.closePath(); g.fill();
-      g.fillStyle = 'rgba(255,250,240,.9)';
-      g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.font = `800 44px ${PRINT_FONT}`;
-      g.fillText('첫 화면 사진을 불러오는 중', cx, cy + 92);
+      if (!entry.photoFailed) {
+        g.fillStyle = 'rgba(255,250,240,.9)';
+        g.textAlign = 'center'; g.textBaseline = 'middle';
+        g.font = `800 44px ${PRINT_FONT}`;
+        g.fillText('첫 화면 사진을 불러오는 중', cx, cy + 92);
+      }
     }
 
     /* 캡션 — 분류 배지(색 띠) + 제목 + 재생 시간 */
@@ -1751,7 +1766,12 @@ export function createAcademyScene(container, opts = {}) {
     for (const id of [...posterById.keys()]) {
       if (!ids.has(id)) {
         const p = posterById.get(id);
-        if (p) { posterRoot.remove(p.grp); p.grp.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
+        if (p) {
+          clearTimeout(p.photoTimer);
+          posterRoot.remove(p.grp);
+          p.grp.traverse(o => { if (o.geometry) o.geometry.dispose(); });
+          try { p.printTex?.dispose(); p.plaqueTex?.dispose(); } catch (e) { /* 무시 */ }
+        }
         posterById.delete(id);
       }
     }
