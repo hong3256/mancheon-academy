@@ -1,5 +1,5 @@
 /* 만천초 교육시청 & 갤러리 — UI · 영상 시청 · 관리자 · Drive 연동 */
-import { createAcademyScene } from './scene3d.js?v=20261217r';
+import { createAcademyScene } from './scene3d.js?v=20261218a';
 
 const $ = (id) => document.getElementById(id);
 
@@ -24,9 +24,9 @@ const DEFAULT_CAMPAIGN = { committee: '2026-safety-01' };
 const MAX_FILMS = 48;
 
 const BASE_VIDEOS = [
-  { id: 'winter', title: '겨울철 안전보건', tag: '안전보건', src: './winter.mp4', poster: './winter.jpg', length: '1분 25초', base: true, fileName: '만천주무관_겨울철_안전보건.mp4' },
-  { id: 'committee', title: '산업안전보건위원회 결과', tag: '안전보건', src: './committee.mp4', poster: './committee.jpg', length: '1분 29초', base: true, fileName: '만천주무관_제4회_산업안전보건위원회_하준_공람안내.mp4' },
-  { id: 'budget', title: '학교회계 예산 편성 및 집행 유의사항', tag: '학교회계', src: './budget.mp4', poster: './budget.jpg', length: '1분 55초', base: true, fileName: '학교회계_예산_편성_및_집행_유의사항_차분한_나레이션.mp4' },
+  { id: 'winter', title: '겨울철 안전보건', tag: '안전보건', src: './winter.mp4', poster: './thumbs/winter.jpg', posterFallback: './winter.jpg', length: '1분 25초', base: true, fileName: '만천주무관_겨울철_안전보건.mp4' },
+  { id: 'committee', title: '산업안전보건위원회 결과', tag: '안전보건', src: './committee.mp4', poster: './thumbs/committee.jpg', posterFallback: './committee.jpg', length: '1분 29초', base: true, fileName: '만천주무관_제4회_산업안전보건위원회_하준_공람안내.mp4' },
+  { id: 'budget', title: '학교회계 예산 편성 및 집행 유의사항', tag: '학교회계', src: './budget.mp4', poster: './thumbs/budget.jpg', posterFallback: './budget.jpg', length: '1분 55초', base: true, fileName: '학교회계_예산_편성_및_집행_유의사항_차분한_나레이션.mp4' },
 ];
 
 /* 기본 3편과 겹치는 Drive 파일(파일명·제목)을 걸러내기 위한 정규화 키 */
@@ -262,7 +262,8 @@ function refreshScenePosters() {
     const f = videos.get(id);
     return {
       id: f.id, title: f.title, tag: f.tag, length: f.length || '',
-      poster: f.poster, watched: !!watched[f.id], hasCircular: !!getFilmCampaign(f.id),
+      poster: f.poster, posterFallback: f.posterFallback || '',
+      watched: !!watched[f.id], hasCircular: !!getFilmCampaign(f.id),
     };
   }));
 }
@@ -1411,7 +1412,15 @@ function youtubeEmbedUrl(id) {
   return 'https://www.youtube.com/embed/' + encodeURIComponent(id)
     + '?enablejsapi=1&rel=0&playsinline=1&autoplay=1&origin=' + encodeURIComponent(location.origin);
 }
-function youtubePosterUrl(id) { return 'https://i.ytimg.com/vi/' + encodeURIComponent(id) + '/hqdefault.jpg'; }
+function youtubePosterUrl(id) { return 'https://i.ytimg.com/vi/' + encodeURIComponent(id) + '/maxresdefault.jpg'; }
+function youtubePosterFallback(id) { return 'https://i.ytimg.com/vi/' + encodeURIComponent(id) + '/hqdefault.jpg'; }
+
+/* Google Drive 영상의 '첫 화면' 썬네일 주소.
+   Drive가 영상마다 만들어 두는 대표 화면(첫 장면)을 그대로 사진으로 받아 쓸 수 있고,
+   사진 갤러리에서 이미 쓰고 있는 lh3.googleusercontent.com 주소라 CORS·표시가 확실하다. */
+function drivePosterUrl(id, w) {
+  return 'https://lh3.googleusercontent.com/d/' + encodeURIComponent(id) + '=w' + (w || 1200);
+}
 
 /** Drive 목록의 한 영상을 복도에 추가. 반환: 'added' | 'dup' | 'exists' | 'full' | 'skip' */
 function addRemoteVideo(v) {
@@ -1442,12 +1451,18 @@ function addRemoteVideo(v) {
   if (order.length >= MAX_FILMS) return 'full';
   const ytId = String(v.youtubeId || '').trim();
   const isYt = /^[A-Za-z0-9_-]{11}$/.test(ytId);
-  const poster = isYt
-    ? (v.posterDataUrl || youtubePosterUrl(ytId))
-    : (v.posterDataUrl || defaultPoster(title, v.category || 'Google Drive'));
+  /* 액자에는 영상의 첫 화면을 **정지 사진**으로 걸어 둔다(움직이는 영상 아님 → 깜빡임 없음).
+     · 유튜브: i.ytimg.com 대표 썸네일(고화질 → 없으면 hqdefault)
+     · 드라이브: Drive가 만든 영상 대표 화면(lh3.googleusercontent.com)
+     · 둘 다 막히면 업로드 때 캐처한 첫 화면(posterDataUrl) → 그것도 없으면 캔버스 기본 인화지 */
+  const captured = String(v.posterDataUrl || '').trim();
+  const isDataPoster = /^data:/i.test(captured);
+  const poster = isYt ? youtubePosterUrl(ytId) : drivePosterUrl(driveId);
+  const posterFallback = isYt
+    ? youtubePosterFallback(ytId)
+    : (isDataPoster ? captured : defaultPoster(title, v.category || 'Google Drive'));
   videos.set(id, {
-    id, title, tag: v.category || (isYt ? '유튜브' : 'Google Drive'), src: '', poster,
-    posterFallback: isYt ? defaultPoster(title, '유튜브') : '',
+    id, title, tag: v.category || (isYt ? '유튜브' : 'Google Drive'), src: '', poster, posterFallback,
     length: v.durationLabel || '', driveId, youtubeId: isYt ? ytId : '',
     youtubeUrl: isYt ? (v.youtubeUrl || youtubeWatchUrl(ytId)) : '',
     driveUrl: 'https://drive.google.com/file/d/' + driveId + '/view',
@@ -2084,7 +2099,8 @@ function thumbnail(file) {
     const v = document.createElement('video');
     const u = URL.createObjectURL(file);
     let done = false;
-    const limit = setTimeout(() => end(null), 8000);
+    let stage = 0;
+    const limit = setTimeout(() => end(null), 12000);
     function end(result) {
       if (done) return;
       done = true;
@@ -2092,12 +2108,9 @@ function thumbnail(file) {
       URL.revokeObjectURL(u);
       if (result) resolve(result); else reject(new Error('영상에서 화면을 읽지 못했어요.'));
     }
-    v.muted = true; v.preload = 'auto'; v.playsInline = true;
-    v.onloadedmetadata = () => {
-      if (!Number.isFinite(v.duration) || v.duration < 1) { end(null); return; }
-      v.currentTime = Math.min(2, v.duration / 3);
-    };
-    v.onseeked = () => {
+    /* 영상의 '첫 화면'을 사진으로 뽑는다. 첫 장면이 흰 화면·페이드인으로 비어 있으면
+       조금 뒤 장면(2초)을 대신 쓴다(빈 사진이 액자에 걸리지 않도록). */
+    function grab() {
       try {
         const c = document.createElement('canvas');
         c.width = 640; c.height = 360;
@@ -2106,9 +2119,39 @@ function thumbnail(file) {
         const f = Math.max(640 / v.videoWidth, 360 / v.videoHeight);
         const w = v.videoWidth * f, h = v.videoHeight * f;
         g.drawImage(v, (640 - w) / 2, (360 - h) / 2, w, h);
-        const seconds = Math.round(v.duration);
-        end([c.toDataURL('image/jpeg', 0.85), Math.floor(seconds / 60) + '분 ' + (seconds % 60) + '초']);
-      } catch (err) { end(null); }
+        return { c, g };
+      } catch (err) { return null; }
+    }
+    function nearlyBlank(g) {
+      try {
+        const d = g.getImageData(0, 0, 640, 360).data;
+        let sum = 0, sum2 = 0, n = 0;
+        for (let y = 0; y < 360; y += 45) {
+          for (let x = 0; x < 640; x += 80) {
+            const i = (y * 640 + x) * 4;
+            const l = d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114;
+            sum += l; sum2 += l * l; n++;
+          }
+        }
+        const mean = sum / n;
+        return Math.sqrt(Math.max(0, sum2 / n - mean * mean)) < 6;
+      } catch (err) { return false; }
+    }
+    v.muted = true; v.preload = 'auto'; v.playsInline = true;
+    v.onloadedmetadata = () => {
+      if (!Number.isFinite(v.duration) || v.duration < 1) { end(null); return; }
+      v.currentTime = 0.05;
+    };
+    v.onseeked = () => {
+      const shot = grab();
+      if (!shot) { end(null); return; }
+      if (stage === 0 && nearlyBlank(shot.g) && v.duration > 2.5) {
+        stage = 1;
+        v.currentTime = 2;
+        return;
+      }
+      const seconds = Math.round(v.duration);
+      end([shot.c.toDataURL('image/jpeg', 0.85), Math.floor(seconds / 60) + '분 ' + (seconds % 60) + '초']);
     };
     v.onerror = () => end(null);
     v.src = u;

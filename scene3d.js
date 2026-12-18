@@ -1301,6 +1301,43 @@ export function createAcademyScene(container, opts = {}) {
     return p;
   }
 
+  /* 액자에 걸 첫 화면 사진 — 한 번 받은 사진은 다시 받지 않고, 같은 사진은 모든 액자가 함께 쓴다 */
+  const imageCache = new Map();
+  function loadImage(url) {
+    if (!url) return Promise.resolve(null);
+    if (imageCache.has(url)) return imageCache.get(url);
+    const p = new Promise((resolve) => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';      // WebGL 텍스처로 올리려면 CORS 이미지여야 한다
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = url;
+    });
+    imageCache.set(url, p);
+    return p;
+  }
+
+  /* 영상의 첫 화면 사진을 액자에 걸어 둔다(영상 재생 아님 · 정지 사진 한 장).
+     대표 주소가 막히면 예비 주소로, 그마저 안 되면 캔버스 기본 인화지로 남긴다. */
+  function applyPosterPhoto(entry, film) {
+    const urls = [];
+    if (film.poster) urls.push(film.poster);
+    if (film.posterFallback && film.posterFallback !== film.poster) urls.push(film.posterFallback);
+    entry.posterSrc = film.poster || film.posterFallback || '';
+    const tryAt = (i) => {
+      if (i >= urls.length) return;
+      loadImage(urls[i]).then((img) => {
+        if (posterById.get(film.id) !== entry) return;          // 그 사이 액자가 바뀌었으면 무시
+        if (!img) { tryAt(i + 1); return; }
+        entry.photoImg = img;
+        drawPosterPrint(entry, film);
+        if (entry.printTex) entry.printTex.needsUpdate = true;   // 사진은 이때 딱 한 번만 GPU로 올린다
+        entry.texLoaded = true;
+      });
+    };
+    tryAt(0);
+  }
+
   const watchedRibbonCanvas = makeCanvas(360, 112);
   {
     const g = watchedRibbonCanvas.getContext('2d');
@@ -1326,24 +1363,97 @@ export function createAcademyScene(container, opts = {}) {
     return canvasTex(c, { aniso });
   })();
 
-  function drawTitlePlate(film) {
-    // 1.5배 해상도(1536×276)로 그려 비스듬한 각도에서도 글씨가 또렷하게
-    const c = makeCanvas(1536, 276), g = c.getContext('2d');
-    g.scale(1.5, 1.5);
-    g.fillStyle = '#fbf7ec'; roundRect(g, 0, 0, 1024, 184, 14); g.fill();
-    const accent = film.tag === '학교회계' ? '#b5651d' : film.tag === '안전보건' ? '#2f7d5b' : '#4b6a9b';
-    g.fillStyle = accent; g.fillRect(0, 0, 14, 184);
-    g.fillStyle = accent; g.font = '800 28px "Malgun Gothic","Apple SD Gothic Neo",sans-serif';
-    g.textAlign = 'left'; g.textBaseline = 'alphabetic';
-    g.fillText(film.tag || '교육영상', 46, 56);
-    let size = 52;
-    const title = film.title || '교육영상';
-    g.textBaseline = 'alphabetic';
-    do { g.font = `800 ${size}px "Malgun Gothic","Apple SD Gothic Neo",sans-serif`; size -= 2; } while (g.measureText(title).width > 940 && size > 26);
+  /* ────────────────────── 액자 속 '첫 화면 사진' 인화지 ──────────────────────
+     영상의 첫 화면을 **사진 한 장으로 인화해** 액자에 걸어 둔다(움직이는 영상 아님).
+     사진 + 흰 여백 + 아래 캡션(분류·제목·재생시간)을 캔버스 한 장에 모두 담아
+     평면 하나로만 그리므로, 액자 안에서 앞뒤로 겹치는 면 자체가 없어
+     z-fighting(겹친 면이 번갈아 그려지며 깜빡이는 현상)이 생기지 않는다. */
+  const PRINT_CW = 1180, PRINT_CH = 860;      // 인화지 캔버스(가로:세로 ≈ 1.372)
+  const PRINT_PAD = 14;                        // 사진 둘레의 흰 여백(px)
+  const PRINT_PHOTO_H = 690;                   // 사진이 차지하는 높이(px)
+  const PRINT_FONT = '"Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",sans-serif';
+
+  function tagAccentColor(tag) {
+    return tag === '학교회계' ? '#b5651d' : tag === '안전보건' ? '#2f7d5b'
+      : tag === '유튜브' ? '#b23b3b' : tag === 'Google Drive' ? '#48689e' : '#4b6a9b';
+  }
+
+  function drawPosterPrint(entry, film) {
+    const c = entry.printCanvas;
+    if (!c) return;
+    const g = c.getContext('2d');
+    const W = c.width, H = c.height;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalAlpha = 1;
+    g.fillStyle = '#ffffff';
+    g.fillRect(0, 0, W, H);
+
+    const px = PRINT_PAD, py = PRINT_PAD;
+    const pw = W - PRINT_PAD * 2, ph = PRINT_PHOTO_H - PRINT_PAD;
+    const photo = entry.photoImg;
+    if (photo && (photo.naturalWidth || photo.width)) {
+      const iw = photo.naturalWidth || photo.width;
+      const ih = photo.naturalHeight || photo.height;
+      const ar = iw / ih, target = pw / ph;
+      let dw, dh;
+      if (ar > target) { dh = ph; dw = ph * ar; } else { dw = pw; dh = pw / ar; }
+      g.save();
+      g.beginPath(); g.rect(px, py, pw, ph); g.clip();
+      g.fillStyle = '#eef1ee'; g.fillRect(px, py, pw, ph);
+      g.drawImage(photo, px + (pw - dw) / 2, py + (ph - dh) / 2, dw, dh);
+      g.restore();
+    } else {
+      /* 첫 화면 사진을 아직 받지 못했거나 못 받았을 때 — 흰 종이로 두지 않고
+         분류 색 바탕 + ▶ + 제목으로 채워 둔다(액자가 하얗게 깜빡이는 일이 없다). */
+      const grd = g.createLinearGradient(0, py, W, py + ph);
+      grd.addColorStop(0, '#1f4d40'); grd.addColorStop(1, '#3b7c65');
+      g.fillStyle = grd; g.fillRect(px, py, pw, ph);
+      const cx = W / 2, cy = py + ph / 2;
+      g.fillStyle = 'rgba(255,255,255,.94)';
+      g.beginPath(); g.arc(cx, cy - 34, 66, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#1f5b48';
+      g.beginPath(); g.moveTo(cx - 21, cy - 71); g.lineTo(cx + 38, cy - 34); g.lineTo(cx - 21, cy + 3); g.closePath(); g.fill();
+      g.fillStyle = 'rgba(255,250,240,.9)';
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.font = `800 44px ${PRINT_FONT}`;
+      g.fillText('첫 화면 사진을 불러오는 중', cx, cy + 92);
+    }
+
+    /* 캡션 — 분류 배지(색 띠) + 제목 + 재생 시간 */
+    const capTop = PRINT_PHOTO_H;
+    const capH = H - capTop;
+    const accent = tagAccentColor(film.tag);
+    g.fillStyle = accent;
+    g.fillRect(PRINT_PAD, capTop + 10, 13, capH - 34);
+
+    g.textAlign = 'left'; g.textBaseline = 'middle';
+    g.fillStyle = accent;
+    g.font = `800 30px ${PRINT_FONT}`;
+    const tag = String(film.tag || '교육영상');
+    g.fillText(tag, PRINT_PAD + 36, capTop + capH * 0.3);
+
+    let len = film.length ? '재생 ' + film.length : '';
+    if (len) {
+      g.fillStyle = '#7a6a52';
+      g.font = `700 28px ${PRINT_FONT}`;
+      g.textAlign = 'right';
+      g.fillText(len, W - PRINT_PAD - 16, capTop + capH * 0.3);
+      g.textAlign = 'left';
+    }
+
+    const full = String(film.title || '교육영상').replace(/\s+/g, ' ').trim();
+    let title = full;
+    const maxW = W - PRINT_PAD * 2 - 36 - (len ? 150 : 0);
+    let size = 46;
+    const fitFont = () => { g.font = `800 ${size}px ${PRINT_FONT}`; };
+    fitFont();
+    while (size > 30 && g.measureText(title).width > maxW) { size -= 2; fitFont(); }
+    if (g.measureText(title).width > maxW) {
+      while (title.length > 2 && g.measureText(title + '…').width > maxW) title = title.slice(0, -1);
+      title += '…';
+    }
     g.fillStyle = '#22352f';
-    g.fillText(title, 44, 126);
-    const t = canvasTex(c, { aniso });
-    return t;
+    g.fillText(title, PRINT_PAD + 36, capTop + capH * 0.68);
   }
 
   function plaqueAccent(tag) {
@@ -1432,16 +1542,22 @@ export function createAcademyScene(container, opts = {}) {
     const matBoard = new THREE.Mesh(new THREE.BoxGeometry(1.80, 1.28, 0.02), matMat);
     matBoard.position.z = 0.046; grp.add(matBoard);
 
-    // 포스터 면은 조명 반사·스포트라이트 눈부심에 날아가지 않도록 조명 영향 없는 MeshBasicMaterial로
-    const imgMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-    const img = new THREE.Mesh(new THREE.PlaneGeometry(1.58, 0.89), imgMat);
-    img.position.set(0, 0.145, 0.068);
+    /* 액자 속 '첫 화면 사진' — 인화지 한 장(평면 1개)뿐이다.
+       사진 면과 제목 판을 따로 두면 그 두 면 사이에서 깜빡임이 생기므로 한 장으로 합쳤다.
+       조명 반사·스포트라이트 눈부심에 사진이 날아가지 않도록 조명 영향 없는 MeshBasicMaterial. */
+    const printCanvas = makeCanvas(PRINT_CW, PRINT_CH);
+    const printTex = new THREE.CanvasTexture(printCanvas);
+    printTex.colorSpace = THREE.SRGBColorSpace;
+    printTex.anisotropy = Math.min(8, aniso);   // 비스듬히 봐도 사진이 뭉개지지 않게(모바일 부하는 8까지)
+    printTex.generateMipmaps = true;
+    printTex.minFilter = THREE.LinearMipmapLinearFilter;
+    printTex.magFilter = THREE.LinearFilter;
+    const imgMat = new THREE.MeshBasicMaterial({ map: printTex, color: 0xffffff, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    const img = new THREE.Mesh(new THREE.PlaneGeometry(1.58, 1.151), imgMat);
+    img.position.set(0, 0.015, 0.068);
     grp.add(img);
-
-    const plateMat = new THREE.MeshBasicMaterial({ toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-    const plate = new THREE.Mesh(new THREE.PlaneGeometry(1.58, 0.285), plateMat);
-    plate.position.set(0, -0.415, 0.068);
-    grp.add(plate);
+    const plate = img;          // (옛 제목 판 자리 — 이제 인화지 한 장에 함께 그린다)
+    const plateMat = imgMat;
 
     const ribbon = new THREE.Mesh(new THREE.PlaneGeometry(0.56, 0.175), new THREE.MeshBasicMaterial({ map: ribbonTex, transparent: true, toneMapped: true, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 }));
     ribbon.position.set(0.61, 0.61, 0.082);
@@ -1493,28 +1609,16 @@ export function createAcademyScene(container, opts = {}) {
       id: film.id, title: film.title, grp, img, imgMat, plate, plateMat, ribbon, circBadge, halo, hit, frame, fillet,
       plaque, plaqueMat, plaqueCanvas, plaqueTex, plaqueBack, plaqueHit, hits: [hit, plaqueHit], glow: 1,
       ribbonMat: ribbon.material, circMat: circBadge.material, dim: 1, nightBase: 0,
+      printCanvas, printTex, photoImg: null, posterSrc: '',
       x: 0, y: POSTER_Y, row: 0, baseScale: 1, stationX: 0, texLoaded: false, data: film,
     };
     posterById.set(film.id, entry);
 
-    // 제목 판 + 아래 큰 명판 + 포스터 이미지 텍스처
-    entry.plateMat.map = drawTitlePlate(film);
-    entry.plateMat.needsUpdate = true;
+    // 인화지(처음엔 '첫 화면 사진을 불러오는 중' 상태) + 아래 큰 명판 + 첫 화면 사진
+    drawPosterPrint(entry, film);
+    printTex.needsUpdate = true;
     drawPlaque(entry, film);
-    const posterUrl = film.poster || './logo.png';
-    const applyTex = (t) => {
-      if (!t || posterById.get(film.id) !== entry) return false;
-      entry.imgMat.map = t;
-      entry.imgMat.needsUpdate = true;
-      entry.texLoaded = true;
-      return true;
-    };
-    loadTexture(posterUrl).then((t) => {
-      if (applyTex(t)) return null;
-      /* 유튜브 썬네일을 못 받아 오면 캔바스 기본 포스터로 대신한다 */
-      if (film.posterFallback) return loadTexture(film.posterFallback).then(applyTex);
-      return null;
-    });
+    applyPosterPhoto(entry, film);
     ribbon.visible = !!film.watched;
     return entry;
   }
@@ -1657,10 +1761,13 @@ export function createAcademyScene(container, opts = {}) {
       else {
         const prev = p.data;
         if (!prev || prev.title !== f.title || prev.tag !== f.tag || prev.length !== f.length) {
-          p.plateMat.map = drawTitlePlate(f);
-          p.plateMat.needsUpdate = true;
+          drawPosterPrint(p, f);          // 인화지의 캡션(분류·제목·시간) 다시 그리기
+          p.printTex.needsUpdate = true;
+          p.plaqueTex.needsUpdate = true;
           drawPlaque(p, f);
         }
+        /* 첫 화면 사진 주소가 바뀌었으면(유튜브 → 드라이브 썸네일 등) 새 사진으로 갈아 건다 */
+        if ((f.poster || '') !== (p.posterSrc || '')) applyPosterPhoto(p, f);
       }
       p.title = f.title;
       p.ribbon.visible = !!f.watched;
@@ -2386,12 +2493,11 @@ export function createAcademyScene(container, opts = {}) {
     matLedSign.emissiveIntensity = lerp(0.55, 1.9, t);
     matLedSub.color.setScalar(lerp(1, 0.5, t));
 
-    // 교육영상 포스터 — 화면·명판은 조명 영향 없는 재질이라 밤에는 살짝 어둡게 두고 빛무리·스포트라이트로 살린다
-    const pDim = lerp(1, 0.62, t), pPlateDim = lerp(1, 0.64, t), pPlaqueDim = lerp(1, 0.56, t);
+    // 교육영상 포스터(첫 화면 인화지) — 조명 영향 없는 재질이라 밤에는 살짝 어둡게 두고 빛무리·스포트라이트로 살린다
+    const pDim = lerp(1, 0.62, t), pPlaqueDim = lerp(1, 0.56, t);
     for (const p of posterById.values()) {
       p.dim = pDim;
       p.nightBase = lerp(0, 0.6, t);
-      p.plateMat.color.setScalar(pPlateDim);
       if (p.plaqueMat && p.plaqueMat.color) p.plaqueMat.color.setScalar(pPlaqueDim);
       if (p.ribbonMat) p.ribbonMat.color.setScalar(lerp(1, 0.7, t));
       if (p.circMat) p.circMat.color.setScalar(lerp(1, 0.72, t));
@@ -2955,7 +3061,8 @@ export function createAcademyScene(container, opts = {}) {
       p.halo.material.opacity = damp(cur, target, 9, dt);
       const sc = damp(p.grp.scale.x, (p.baseScale || 1) * (active ? 1.035 : 1), 9, dt);
       p.grp.scale.setScalar(sc);
-      p.grp.position.y = (p.y ?? POSTER_Y) + Math.sin(elapsed * 1.4 + p.x) * (active ? 0.012 : 0.003);
+      /* 사진은 '걸어 둔 그대로' — 위아래로 흔들리면 작은 화면에서 사진 테두리가 계속 떨려 깜빡이는 것처럼 보인다. */
+      p.grp.position.y = p.y ?? POSTER_Y;
       p.glow = damp(p.glow ?? 1, active ? 1.08 : 1, 8, dt);
       if (p.imgMat.color) p.imgMat.color.setScalar(p.glow * (p.dim ?? 1));
     }
