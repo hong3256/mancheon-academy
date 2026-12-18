@@ -82,6 +82,7 @@ const SLANG_FALLBACK = {
 
 const AVATAR_Z = 0;           // 복도 정중앙(카펫 한가운데) — 캐릭터는 state.z 로 좌우로도 걷는다
 const IDLE_YAW = Math.PI / 2; // 복도 안쪽(+X)을 바라보고 서 있는 뒷모습
+const START_ORBIT = Math.PI / 2; // 첫 화면 시점 — 복도 정면(+X, 복도 끝 신조어 LED 방향)을 바라보는 각도
 const NEAR_DIST = 1.3;
 const NEAR_Z = -0.8;          // 영상 벽(z=-3.2) 쪽으로 이만큼 다가가야 포스터 근접으로 본다
 const POSTER_STAND_Z = -1.55; // 포스터를 누르고 걸어갈 때 서는 자리
@@ -2564,7 +2565,7 @@ export function createAcademyScene(container, opts = {}) {
     phase: 0, walkAmt: 0, camX: START_X, camZ: 0, nearFilm: null, hoverFilm: null, hoverArt: null,
     hoverLed: false, hoverJukebox: false,
     suppress: new Set(), dwell: 0, dwellFilm: null, yaw: IDLE_YAW, posterLook: 0,
-    camOrbit: 0, camOrbitTarget: 0, camFocus: START_X, portrait: false,
+    camOrbit: START_ORBIT, camOrbitTarget: START_ORBIT, camFocus: START_X, portrait: false,
   };
 
   /* ── 360° 시점 궤도 표 — 네 구도를 한 바퀴로 이어 붙인 곡선 ──
@@ -3293,8 +3294,8 @@ export function createAcademyScene(container, opts = {}) {
       state.camX = START_X;
       state.camZ = 0;
       state.camFocus = START_X;
-      state.camOrbit = 0;
-      state.camOrbitTarget = 0;
+      state.camOrbit = START_ORBIT;
+      state.camOrbitTarget = START_ORBIT;
       opts.onViewChange?.(false);
       state.vx = 0; state.vz = 0;
       state.moveX = 0; state.moveZ = 0;
