@@ -1,5 +1,5 @@
 /* 만천초 교육시청 & 갤러리 — UI · 영상 시청 · 관리자 · Drive 연동 */
-import { createAcademyScene } from './scene3d.js?v=20261218a';
+import { createAcademyScene } from './scene3d.js?v=20261218b';
 
 const $ = (id) => document.getElementById(id);
 
