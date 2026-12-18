@@ -1,5 +1,5 @@
 /* 만천초 교육시청 & 갤러리 — UI · 영상 시청 · 관리자 · Drive 연동 */
-import { createAcademyScene } from './scene3d.js?v=20261218d';
+import { createAcademyScene } from './scene3d.js?v=20261218f';
 
 const $ = (id) => document.getElementById(id);
 
@@ -858,7 +858,7 @@ function updateCamUI(isGallery) {
 }
 
 /* ───────────── 천장 조명 끄기/켜기 (야간 스포트라이트 모드) ───────────── */
-let ceilingLightsOn = true;
+let ceilingLightsOn = false;   // 처음 진입은 조명 꺼진 야간 모드로 시작
 function updateLightUI() {
   const b = $('lightBtn');
   if (!b) return;
@@ -2205,8 +2205,11 @@ function goHome() {
   if (entryOpen) { entryOverlay.hidden = true; entryOpen = false; }
   nearFilm = null;
   updateNearHint();
-  if (scene) scene.resetToStart();
-  else window.scrollTo({ top: 0, behavior: 'smooth' });
+  // 🏠 홈으로 가면 조명도 처음 상태(꺼짐)로 되돌린다
+  ceilingLightsOn = false;
+  if (scene) { scene.resetToStart(); scene.setCeilingLights(false); }
+  updateLightUI();
+  if (!scene) window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 $('homeBtn').addEventListener('click', goHome);
 

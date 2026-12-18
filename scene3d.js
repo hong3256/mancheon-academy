@@ -361,8 +361,8 @@ export function createAcademyScene(container, opts = {}) {
   let entranceGlow = null;
 
   /* 천장 조명 온/오프(야간 스포트라이트 모드) 상태 */
-  let lightsOn = true;      // 천장 불 켜짐(기본)
-  let nightK = 0;           // 0 = 낮(천장 불 켜짐) → 1 = 야간(천장 불 꺼짐 · 스포트라이트)
+  let lightsOn = false;     // 천장 불 꺼짐(기본) — 처음부터 야간 스포트라이트 모드
+  let nightK = 1;           // 0 = 낮(천장 불 켜짐) → 1 = 야간(천장 불 꺼짐 · 스포트라이트)
   let nightDirty = true;
 
   /* ────────────────────────── 복도 구조 ────────────────────────── */
@@ -2480,7 +2480,7 @@ export function createAcademyScene(container, opts = {}) {
   }
 
   /* ────────────────────────── 천장 조명 끄기 · 야간 스포트라이트 모드 ──────────────────────────
-     nightK: 0 = 천장 형광등을 켠 밝은 낮 복도(기본), 1 = 천장 불을 끈 미술관 밤 분위기.
+     nightK: 0 = 천장 형광등을 켠 밝은 낮 복도, 1 = 천장 불을 끈 미술관 밤 분위기(기본 시작 상태).
      환경광·태양광·천장 패널 발광·창문·바닥 반사를 줄이는 대신
      포스터/액자 스포트라이트, 액자 위 화상 조명, 신조어 LED 전광판만 도드라지게 만든다. */
   const NIGHT_BG_DAY = new THREE.Color('#e8efe6'), NIGHT_BG = new THREE.Color('#0b111d');
@@ -2553,7 +2553,7 @@ export function createAcademyScene(container, opts = {}) {
       }
     });
   }
-  applyNight(0);
+  applyNight(1);
 
   /* ────────────────────────── 상태 & 입력 ────────────────────────── */
   const START_X = -11.8;
