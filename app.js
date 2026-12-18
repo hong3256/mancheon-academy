@@ -12,10 +12,12 @@ const EDU_STATE_URL = 'https://script.google.com/macros/s/AKfycbzgyQ32KQyvOWgZIv
    영상들이 3D 복도에 자동으로 추가 전시됩니다. (관리자 화면에서 입력한 주소가 우선) */
 const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbzq_N3kIVRN9MCp56nHYLeT4msGKdzRR55LG65oEXFxu1AN3x-nvRsNkYoUmUe7OD5ukQ/exec';
 const SCRIPT_URL_KEY = 'mancheon-academy-script-url';
-/* 이름·시청 기록은 이제 저장하지 않는다(접속한 페이지 안에서만 유지).
-   아래 두 키는 예전 버전이 기기에 남긴 값을 한 번 지우는 데만 쓴다. */
+/* 이름·직군·성별은 저장하지 않는다(접속·새로고침마다 이름 입력부터 시작).
+   아래 두 키는 예전 버전이 기기에 남긴 값을 한 번 지우는 데만 쓴다.
+   시청 완료 기록은 이 컴퓨터(localStorage)에 이름별로 누적 저장한다: { [이름]: { [영상id]: true } } */
 const PROFILE_KEY = 'mancheon-academy-profile-v1';
 const WATCHED_KEY = 'mancheon-academy-watched-v1';
+const WATCHED_BY_NAME_KEY = 'mancheon-academy-watched-by-name-v1';
 const HIDDEN_KEY = 'mancheon-academy-hidden-v1';   // 관리자가 이 기기에서 숨긴 기본 내장 영상
 const TITLE_KEY = 'mancheon-academy-title-overrides-v1';  // 관리자가 바꾼 기본 내장 영상 제목
 const ORDER_KEY = 'mancheon-academy-order-v1';            // 이 기기에 저장한 전시 순서(영상)
@@ -113,14 +115,32 @@ for (const id of hiddenBase) {
 }
 
 /* 공용 PC에서 여러 사람이 번갈아 쓰므로 접속할 때마다(새로고침 포함) 이름을 새로 입력받는다.
-   이름·성별·직군과 시청 기록은 이 페이지(탭) 메모리 안에만 두고 저장하지 않는다.
-   예전 버전이 localStorage/sessionStorage에 남긴 값은 여기서 한 번 정리한다. */
+   이름·성별·직군은 페이지 메모리 안에만 두고 저장하지 않는다.
+   시청 완료 기록은 이 컴퓨터의 localStorage에 이름별로 누적 저장해, 같은 이름으로 다시 들어오면 이어서 보인다.
+   예전 버전이 localStorage/sessionStorage에 남긴 이름·시청 기록 값은 여기서 한 번 정리한다. */
 try { localStorage.removeItem(PROFILE_KEY); localStorage.removeItem(WATCHED_KEY); } catch (e) { /* ignore */ }
 try { sessionStorage.removeItem(PROFILE_KEY); sessionStorage.removeItem(WATCHED_KEY); } catch (e) { /* ignore */ }
 
 const state = { profile: { name: '', job: '행정직', gender: '여' } };
 
+/* 이름별 시청 완료 기록 맵 (localStorage에 누적) */
+let watchedByName = {};
+try {
+  const w = JSON.parse(localStorage.getItem(WATCHED_BY_NAME_KEY) || '{}');
+  if (w && typeof w === 'object' && !Array.isArray(w)) watchedByName = w;
+} catch (e) { /* ignore */ }
+
 let watched = {};
+function watcherKey() { return (state.profile.name || '').trim(); }
+function watchedForName(name) {
+  const k = String(name || '').trim();
+  const rec = k && watchedByName[k];
+  const out = {};
+  if (rec && typeof rec === 'object' && !Array.isArray(rec)) {
+    for (const id of Object.keys(rec)) if (rec[id]) out[id] = true;
+  }
+  return out;
+}
 
 /* 기본 내장 영상(및 이 기기 전용 설정)의 영상 id → 연결할 회람 id ('' 이면 연결 안 함) */
 let campaignOverrides = {};
@@ -204,9 +224,15 @@ const badge = $('badge');
 const nearTip = $('nearTip');
 
 /* ───────────── 저장 ───────────── */
-/* 둘 다 메모리에만 유지한다 — 새로고침하면 이름 입력부터 다시 시작한다. */
+/* 이름·직군·성별은 저장하지 않는다 — 새로고침하면 이름 입력부터 다시 시작한다. */
 function saveProfile() { /* 저장하지 않음 */ }
-function persistWatched() { /* 저장하지 않음 */ }
+/* 시청 완료 기록은 이 컴퓨터의 localStorage에 이름별로 누적 저장한다. */
+function persistWatched() {
+  const k = watcherKey();
+  if (!k) return;
+  watchedByName[k] = { ...watched };
+  try { localStorage.setItem(WATCHED_BY_NAME_KEY, JSON.stringify(watchedByName)); } catch (e) { /* ignore */ }
+}
 
 /* ───────────── 기본 포스터(Drive 영상용) ───────────── */
 function defaultPoster(title, tag) {
@@ -368,7 +394,6 @@ entryForm.addEventListener('submit', async (e) => {
     return;
   }
   entryError.hidden = true;
-  const prevName = (state.profile.name || '').trim();
   state.profile = {
     name,
     job: selectedOption('jobChips', 'data-job') || '행정직',
@@ -378,15 +403,15 @@ entryForm.addEventListener('submit', async (e) => {
   entryOpen = false;
   entered = true;
   entryOverlay.hidden = true;
-  /* 같은 창에서 다른 사람으로 바꿨으면 앞사람의 시청 기록은 비운다 (같은 이름으로 성별만 고치면 유지) */
-  const switched = !!prevName && prevName !== name;
-  if (switched) watched = {};
+  /* 이 이름으로 이 컴퓨터에 누적된 시청 기록을 불러온다 (처음 보는 이름이면 0편) */
+  watched = watchedForName(name);
+  refreshScenePosters();
   updateBadge();
   renderChips();
-  if (switched && adminUnlocked) renderAdminList();
+  if (adminUnlocked) renderAdminList();
   await sceneReady;
   if (scene) {
-    if (switched) order.forEach((id) => scene.setWatched(id, false));
+    order.forEach((id) => scene.setWatched(id, !!watched[id]));
     scene.setProfile(state.profile);
   }
   updateUserUI();
@@ -491,7 +516,7 @@ function completeWatch(id) {
 /* ───────────── 시청 기록 초기화 ─────────────
    한 번 시청 완료한 영상도 처음부터 다시 볼 수 있게 기록을 지운다.
    - resetWatched(id): 영상 한 편
-   - resetAllWatched(): 이번 접속의 모든 시청 완료 기록 */
+   - resetAllWatched(): 이 이름으로 이 컴퓨터에 누적된 모든 시청 완료 기록 */
 function resetWatched(id) {
   if (!id || !watched[id]) return false;
   delete watched[id];
@@ -506,7 +531,8 @@ function resetWatched(id) {
 function resetAllWatched(silent) {
   const ids = Object.keys(watched);
   if (ids.length === 0) return 0;
-  if (!silent && !confirm('모든 영상의 시청 완료 기록을 초기화할까요?\n(지금 접속에서의 시청 기록만 지워집니다.)')) return 0;
+  const nm = watcherKey();
+  if (!silent && !confirm('모든 영상의 시청 완료 기록을 초기화할까요?\n(이 컴퓨터에 저장된 ' + (nm ? '「' + nm + '」 님의 ' : '') + '시청 기록만 지워집니다.)')) return 0;
   watched = {};
   persistWatched();
   updateBadge();
